@@ -18,32 +18,39 @@ namespace FreeBodySolver
 		private void InitializeComponent()
 		{
             this.topPanel = new System.Windows.Forms.Panel();
+            this.definitions = new System.Windows.Forms.GroupBox();
+            this.btnAssignMaterial = new System.Windows.Forms.Button();
+            this.btnSection = new System.Windows.Forms.Button();
+            this.btnClear = new System.Windows.Forms.Button();
+            this.cmbSectionDb = new System.Windows.Forms.ComboBox();
+            this.label1 = new System.Windows.Forms.Label();
+            this.btnAddLoad = new System.Windows.Forms.Button();
+            this.btnAddLoadLine = new System.Windows.Forms.Button();
+            this.groupBox2 = new System.Windows.Forms.GroupBox();
             this.lblNodeId = new System.Windows.Forms.Label();
+            this.btnDeleteLine = new System.Windows.Forms.Button();
+            this.btnDeleteNode = new System.Windows.Forms.Button();
             this.txtNodeId = new System.Windows.Forms.TextBox();
+            this.btnDeleteSupport = new System.Windows.Forms.Button();
             this.lblNodeX = new System.Windows.Forms.Label();
+            this.btnAddSupport = new System.Windows.Forms.Button();
             this.txtNodeX = new System.Windows.Forms.TextBox();
             this.lblNodeY = new System.Windows.Forms.Label();
+            this.btnAddLineBySelect = new System.Windows.Forms.Button();
             this.txtNodeY = new System.Windows.Forms.TextBox();
+            this.btnAddLine = new System.Windows.Forms.Button();
             this.btnAddNode = new System.Windows.Forms.Button();
-            this.btnAddLoad = new System.Windows.Forms.Button();
-            this.chkShowNodeIds = new System.Windows.Forms.CheckBox();
-            this.chkShowLineIds = new System.Windows.Forms.CheckBox();
-            this.chkShowMinMax = new System.Windows.Forms.CheckBox();
-            this.chkShowDimensions = new System.Windows.Forms.CheckBox();
-            this.chkShowSectionInfo = new System.Windows.Forms.CheckBox();
+            this.btnAddNodeOnLine = new System.Windows.Forms.Button();
+            this.txtLineB = new System.Windows.Forms.TextBox();
+            this.lblLineB = new System.Windows.Forms.Label();
             this.lblLineA = new System.Windows.Forms.Label();
             this.txtLineA = new System.Windows.Forms.TextBox();
-            this.lblLineB = new System.Windows.Forms.Label();
-            this.txtLineB = new System.Windows.Forms.TextBox();
-            this.btnAddLine = new System.Windows.Forms.Button();
-            this.btnAddLineBySelect = new System.Windows.Forms.Button();
-            this.btnAddLoadLine = new System.Windows.Forms.Button();
-            this.cmbSectionDb = new System.Windows.Forms.ComboBox();
-            this.btnAddSupport = new System.Windows.Forms.Button();
-            this.btnDeleteSupport = new System.Windows.Forms.Button();
-            this.btnDeleteNode = new System.Windows.Forms.Button();
-            this.btnDeleteLine = new System.Windows.Forms.Button();
-            this.btnClear = new System.Windows.Forms.Button();
+            this.groupBox1 = new System.Windows.Forms.GroupBox();
+            this.chkShowLineIds = new System.Windows.Forms.CheckBox();
+            this.chkShowDimensions = new System.Windows.Forms.CheckBox();
+            this.chkShowMinMax = new System.Windows.Forms.CheckBox();
+            this.chkShowNodeIds = new System.Windows.Forms.CheckBox();
+            this.chkShowSectionInfo = new System.Windows.Forms.CheckBox();
             this.btnZoomExtent = new System.Windows.Forms.Button();
             this.btnSolve = new System.Windows.Forms.Button();
             this.lblUnit = new System.Windows.Forms.Label();
@@ -55,22 +62,16 @@ namespace FreeBodySolver
             this.btnSaveAsModel = new System.Windows.Forms.Button();
             this.btnUndo = new System.Windows.Forms.Button();
             this.btnRedo = new System.Windows.Forms.Button();
-            this.btnSection = new System.Windows.Forms.Button();
-            this.btnAssignMaterial = new System.Windows.Forms.Button();
             this.btnDesignCheck = new System.Windows.Forms.Button();
             this.canvas = new System.Windows.Forms.PictureBox();
             this.statusLabel = new System.Windows.Forms.Label();
             this.lstNodes = new System.Windows.Forms.ListBox();
             this.lstLines = new System.Windows.Forms.ListBox();
-            this.label1 = new System.Windows.Forms.Label();
-            this.groupBox1 = new System.Windows.Forms.GroupBox();
-            this.groupBox2 = new System.Windows.Forms.GroupBox();
-            this.definitions = new System.Windows.Forms.GroupBox();
             this.topPanel.SuspendLayout();
-            ((System.ComponentModel.ISupportInitialize)(this.canvas)).BeginInit();
-            this.groupBox1.SuspendLayout();
-            this.groupBox2.SuspendLayout();
             this.definitions.SuspendLayout();
+            this.groupBox2.SuspendLayout();
+            this.groupBox1.SuspendLayout();
+            ((System.ComponentModel.ISupportInitialize)(this.canvas)).BeginInit();
             this.SuspendLayout();
             // 
             // topPanel
@@ -93,9 +94,125 @@ namespace FreeBodySolver
             this.topPanel.Dock = System.Windows.Forms.DockStyle.Top;
             this.topPanel.Location = new System.Drawing.Point(0, 0);
             this.topPanel.Name = "topPanel";
-            this.topPanel.Size = new System.Drawing.Size(1250, 177);
+            this.topPanel.Size = new System.Drawing.Size(1250, 203);
             this.topPanel.TabIndex = 4;
             this.topPanel.Paint += new System.Windows.Forms.PaintEventHandler(this.topPanel_Paint);
+            // 
+            // definitions
+            // 
+            this.definitions.Controls.Add(this.btnAssignMaterial);
+            this.definitions.Controls.Add(this.btnSection);
+            this.definitions.Controls.Add(this.btnClear);
+            this.definitions.Controls.Add(this.cmbSectionDb);
+            this.definitions.Controls.Add(this.label1);
+            this.definitions.Controls.Add(this.btnAddLoad);
+            this.definitions.Controls.Add(this.btnAddLoadLine);
+            this.definitions.Location = new System.Drawing.Point(469, 47);
+            this.definitions.Name = "definitions";
+            this.definitions.Size = new System.Drawing.Size(362, 145);
+            this.definitions.TabIndex = 43;
+            this.definitions.TabStop = false;
+            this.definitions.Text = "Definitions";
+            // 
+            // btnAssignMaterial
+            // 
+            this.btnAssignMaterial.BackColor = System.Drawing.Color.LightCyan;
+            this.btnAssignMaterial.Location = new System.Drawing.Point(6, 18);
+            this.btnAssignMaterial.Name = "btnAssignMaterial";
+            this.btnAssignMaterial.Size = new System.Drawing.Size(110, 25);
+            this.btnAssignMaterial.TabIndex = 38;
+            this.btnAssignMaterial.Text = "Material";
+            this.btnAssignMaterial.UseVisualStyleBackColor = false;
+            this.btnAssignMaterial.Click += new System.EventHandler(this.BtnAssignMaterial_Click);
+            // 
+            // btnSection
+            // 
+            this.btnSection.BackColor = System.Drawing.Color.LightCyan;
+            this.btnSection.Location = new System.Drawing.Point(6, 48);
+            this.btnSection.Name = "btnSection";
+            this.btnSection.Size = new System.Drawing.Size(110, 25);
+            this.btnSection.TabIndex = 37;
+            this.btnSection.Text = "Sections";
+            this.btnSection.UseVisualStyleBackColor = false;
+            this.btnSection.Click += new System.EventHandler(this.BtnSection_Click);
+            // 
+            // btnClear
+            // 
+            this.btnClear.Location = new System.Drawing.Point(238, 80);
+            this.btnClear.Name = "btnClear";
+            this.btnClear.Size = new System.Drawing.Size(110, 25);
+            this.btnClear.TabIndex = 25;
+            this.btnClear.Text = "Seçimi Temizle";
+            this.btnClear.UseVisualStyleBackColor = true;
+            this.btnClear.Click += new System.EventHandler(this.BtnClear_Click);
+            // 
+            // cmbSectionDb
+            // 
+            this.cmbSectionDb.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
+            this.cmbSectionDb.FormattingEnabled = true;
+            this.cmbSectionDb.Location = new System.Drawing.Point(122, 51);
+            this.cmbSectionDb.Name = "cmbSectionDb";
+            this.cmbSectionDb.Size = new System.Drawing.Size(110, 21);
+            this.cmbSectionDb.TabIndex = 20;
+            this.cmbSectionDb.DropDown += new System.EventHandler(this.CmbSectionDb_DropDown);
+            this.cmbSectionDb.SelectionChangeCommitted += new System.EventHandler(this.CmbSectionDb_SelectionChangeCommitted);
+            this.cmbSectionDb.Format += new System.Windows.Forms.ListControlConvertEventHandler(this.CmbSectionDb_Format);
+            // 
+            // label1
+            // 
+            this.label1.AutoSize = true;
+            this.label1.Location = new System.Drawing.Point(122, 34);
+            this.label1.Name = "label1";
+            this.label1.Size = new System.Drawing.Size(92, 13);
+            this.label1.TabIndex = 40;
+            this.label1.Text = "Section Database";
+            // 
+            // btnAddLoad
+            // 
+            this.btnAddLoad.Location = new System.Drawing.Point(238, 18);
+            this.btnAddLoad.Name = "btnAddLoad";
+            this.btnAddLoad.Size = new System.Drawing.Size(110, 25);
+            this.btnAddLoad.TabIndex = 7;
+            this.btnAddLoad.Text = "Add Nodal Load";
+            this.btnAddLoad.UseVisualStyleBackColor = true;
+            this.btnAddLoad.Click += new System.EventHandler(this.BtnAddLoad_Click);
+            // 
+            // btnAddLoadLine
+            // 
+            this.btnAddLoadLine.Location = new System.Drawing.Point(238, 49);
+            this.btnAddLoadLine.Name = "btnAddLoadLine";
+            this.btnAddLoadLine.Size = new System.Drawing.Size(110, 25);
+            this.btnAddLoadLine.TabIndex = 19;
+            this.btnAddLoadLine.Text = "Add Line Load";
+            this.btnAddLoadLine.UseVisualStyleBackColor = true;
+            this.btnAddLoadLine.Click += new System.EventHandler(this.BtnAddLoadLine_Click);
+            // 
+            // groupBox2
+            // 
+            this.groupBox2.Controls.Add(this.lblNodeId);
+            this.groupBox2.Controls.Add(this.btnDeleteLine);
+            this.groupBox2.Controls.Add(this.btnDeleteNode);
+            this.groupBox2.Controls.Add(this.txtNodeId);
+            this.groupBox2.Controls.Add(this.btnDeleteSupport);
+            this.groupBox2.Controls.Add(this.lblNodeX);
+            this.groupBox2.Controls.Add(this.btnAddSupport);
+            this.groupBox2.Controls.Add(this.txtNodeX);
+            this.groupBox2.Controls.Add(this.lblNodeY);
+            this.groupBox2.Controls.Add(this.btnAddLineBySelect);
+            this.groupBox2.Controls.Add(this.txtNodeY);
+            this.groupBox2.Controls.Add(this.btnAddLine);
+            this.groupBox2.Controls.Add(this.btnAddNode);
+            this.groupBox2.Controls.Add(this.btnAddNodeOnLine);
+            this.groupBox2.Controls.Add(this.txtLineB);
+            this.groupBox2.Controls.Add(this.lblLineB);
+            this.groupBox2.Controls.Add(this.lblLineA);
+            this.groupBox2.Controls.Add(this.txtLineA);
+            this.groupBox2.Location = new System.Drawing.Point(12, 46);
+            this.groupBox2.Name = "groupBox2";
+            this.groupBox2.Size = new System.Drawing.Size(451, 146);
+            this.groupBox2.TabIndex = 42;
+            this.groupBox2.TabStop = false;
+            this.groupBox2.Text = "Geometry";
             // 
             // lblNodeId
             // 
@@ -106,12 +223,42 @@ namespace FreeBodySolver
             this.lblNodeId.TabIndex = 0;
             this.lblNodeId.Text = "Node ID:";
             // 
+            // btnDeleteLine
+            // 
+            this.btnDeleteLine.Location = new System.Drawing.Point(232, 109);
+            this.btnDeleteLine.Name = "btnDeleteLine";
+            this.btnDeleteLine.Size = new System.Drawing.Size(90, 25);
+            this.btnDeleteLine.TabIndex = 24;
+            this.btnDeleteLine.Text = "Delete Line";
+            this.btnDeleteLine.UseVisualStyleBackColor = true;
+            this.btnDeleteLine.Click += new System.EventHandler(this.BtnDeleteLine_Click);
+            // 
+            // btnDeleteNode
+            // 
+            this.btnDeleteNode.Location = new System.Drawing.Point(232, 45);
+            this.btnDeleteNode.Name = "btnDeleteNode";
+            this.btnDeleteNode.Size = new System.Drawing.Size(90, 25);
+            this.btnDeleteNode.TabIndex = 23;
+            this.btnDeleteNode.Text = "Delete Node";
+            this.btnDeleteNode.UseVisualStyleBackColor = true;
+            this.btnDeleteNode.Click += new System.EventHandler(this.BtnDeleteNode_Click);
+            // 
             // txtNodeId
             // 
             this.txtNodeId.Location = new System.Drawing.Point(63, 19);
             this.txtNodeId.Name = "txtNodeId";
             this.txtNodeId.Size = new System.Drawing.Size(60, 20);
             this.txtNodeId.TabIndex = 1;
+            // 
+            // btnDeleteSupport
+            // 
+            this.btnDeleteSupport.Location = new System.Drawing.Point(350, 45);
+            this.btnDeleteSupport.Name = "btnDeleteSupport";
+            this.btnDeleteSupport.Size = new System.Drawing.Size(90, 25);
+            this.btnDeleteSupport.TabIndex = 22;
+            this.btnDeleteSupport.Text = "Delete Support";
+            this.btnDeleteSupport.UseVisualStyleBackColor = true;
+            this.btnDeleteSupport.Click += new System.EventHandler(this.BtnDeleteSupport_Click);
             // 
             // lblNodeX
             // 
@@ -121,6 +268,16 @@ namespace FreeBodySolver
             this.lblNodeX.Size = new System.Drawing.Size(17, 13);
             this.lblNodeX.TabIndex = 2;
             this.lblNodeX.Text = "X:";
+            // 
+            // btnAddSupport
+            // 
+            this.btnAddSupport.Location = new System.Drawing.Point(350, 14);
+            this.btnAddSupport.Name = "btnAddSupport";
+            this.btnAddSupport.Size = new System.Drawing.Size(90, 25);
+            this.btnAddSupport.TabIndex = 21;
+            this.btnAddSupport.Text = "Add Support";
+            this.btnAddSupport.UseVisualStyleBackColor = true;
+            this.btnAddSupport.Click += new System.EventHandler(this.BtnAddSupport_Click);
             // 
             // txtNodeX
             // 
@@ -138,6 +295,16 @@ namespace FreeBodySolver
             this.lblNodeY.TabIndex = 4;
             this.lblNodeY.Text = "Y:";
             // 
+            // btnAddLineBySelect
+            // 
+            this.btnAddLineBySelect.Location = new System.Drawing.Point(106, 109);
+            this.btnAddLineBySelect.Name = "btnAddLineBySelect";
+            this.btnAddLineBySelect.Size = new System.Drawing.Size(120, 25);
+            this.btnAddLineBySelect.TabIndex = 18;
+            this.btnAddLineBySelect.Text = "Add Line (select)";
+            this.btnAddLineBySelect.UseVisualStyleBackColor = true;
+            this.btnAddLineBySelect.Click += new System.EventHandler(this.BtnAddLineBySelect_Click);
+            // 
             // txtNodeY
             // 
             this.txtNodeY.Location = new System.Drawing.Point(245, 19);
@@ -145,9 +312,19 @@ namespace FreeBodySolver
             this.txtNodeY.Size = new System.Drawing.Size(60, 20);
             this.txtNodeY.TabIndex = 5;
             // 
+            // btnAddLine
+            // 
+            this.btnAddLine.Location = new System.Drawing.Point(10, 109);
+            this.btnAddLine.Name = "btnAddLine";
+            this.btnAddLine.Size = new System.Drawing.Size(90, 25);
+            this.btnAddLine.TabIndex = 17;
+            this.btnAddLine.Text = "Add Line";
+            this.btnAddLine.UseVisualStyleBackColor = true;
+            this.btnAddLine.Click += new System.EventHandler(this.BtnAddLine_Click);
+            // 
             // btnAddNode
             // 
-            this.btnAddNode.Location = new System.Drawing.Point(315, 17);
+            this.btnAddNode.Location = new System.Drawing.Point(10, 45);
             this.btnAddNode.Name = "btnAddNode";
             this.btnAddNode.Size = new System.Drawing.Size(90, 25);
             this.btnAddNode.TabIndex = 6;
@@ -155,28 +332,61 @@ namespace FreeBodySolver
             this.btnAddNode.UseVisualStyleBackColor = true;
             this.btnAddNode.Click += new System.EventHandler(this.BtnAddNode_Click);
             // 
-            // btnAddLoad
+            // btnAddNodeOnLine
             // 
-            this.btnAddLoad.Location = new System.Drawing.Point(238, 18);
-            this.btnAddLoad.Name = "btnAddLoad";
-            this.btnAddLoad.Size = new System.Drawing.Size(110, 25);
-            this.btnAddLoad.TabIndex = 7;
-            this.btnAddLoad.Text = "Add Nodal Load";
-            this.btnAddLoad.UseVisualStyleBackColor = true;
-            this.btnAddLoad.Click += new System.EventHandler(this.BtnAddLoad_Click);
+            this.btnAddNodeOnLine.Location = new System.Drawing.Point(106, 45);
+            this.btnAddNodeOnLine.Name = "btnAddNodeOnLine";
+            this.btnAddNodeOnLine.Size = new System.Drawing.Size(120, 25);
+            this.btnAddNodeOnLine.TabIndex = 7;
+            this.btnAddNodeOnLine.Text = "Add Node On Line";
+            this.btnAddNodeOnLine.UseVisualStyleBackColor = true;
+            this.btnAddNodeOnLine.Click += new System.EventHandler(this.BtnAddNodeOnLine_Click);
             // 
-            // chkShowNodeIds
+            // txtLineB
             // 
-            this.chkShowNodeIds.AutoSize = true;
-            this.chkShowNodeIds.Checked = true;
-            this.chkShowNodeIds.CheckState = System.Windows.Forms.CheckState.Checked;
-            this.chkShowNodeIds.Location = new System.Drawing.Point(15, 64);
-            this.chkShowNodeIds.Name = "chkShowNodeIds";
-            this.chkShowNodeIds.Size = new System.Drawing.Size(103, 17);
-            this.chkShowNodeIds.TabIndex = 8;
-            this.chkShowNodeIds.Text = "Node No Göster";
-            this.chkShowNodeIds.UseVisualStyleBackColor = true;
-            this.chkShowNodeIds.CheckedChanged += new System.EventHandler(this.ChkDisplayOption_CheckedChanged);
+            this.txtLineB.Location = new System.Drawing.Point(192, 83);
+            this.txtLineB.Name = "txtLineB";
+            this.txtLineB.Size = new System.Drawing.Size(60, 20);
+            this.txtLineB.TabIndex = 16;
+            // 
+            // lblLineB
+            // 
+            this.lblLineB.AutoSize = true;
+            this.lblLineB.Location = new System.Drawing.Point(134, 86);
+            this.lblLineB.Name = "lblLineB";
+            this.lblLineB.Size = new System.Drawing.Size(52, 13);
+            this.lblLineB.TabIndex = 15;
+            this.lblLineB.Text = "EndNode";
+            // 
+            // lblLineA
+            // 
+            this.lblLineA.AutoSize = true;
+            this.lblLineA.Location = new System.Drawing.Point(7, 86);
+            this.lblLineA.Name = "lblLineA";
+            this.lblLineA.Size = new System.Drawing.Size(55, 13);
+            this.lblLineA.TabIndex = 13;
+            this.lblLineA.Text = "StartNode";
+            // 
+            // txtLineA
+            // 
+            this.txtLineA.Location = new System.Drawing.Point(68, 83);
+            this.txtLineA.Name = "txtLineA";
+            this.txtLineA.Size = new System.Drawing.Size(60, 20);
+            this.txtLineA.TabIndex = 14;
+            // 
+            // groupBox1
+            // 
+            this.groupBox1.Controls.Add(this.chkShowLineIds);
+            this.groupBox1.Controls.Add(this.chkShowDimensions);
+            this.groupBox1.Controls.Add(this.chkShowMinMax);
+            this.groupBox1.Controls.Add(this.chkShowNodeIds);
+            this.groupBox1.Controls.Add(this.chkShowSectionInfo);
+            this.groupBox1.Location = new System.Drawing.Point(837, 12);
+            this.groupBox1.Name = "groupBox1";
+            this.groupBox1.Size = new System.Drawing.Size(147, 180);
+            this.groupBox1.TabIndex = 41;
+            this.groupBox1.TabStop = false;
+            this.groupBox1.Text = "View States";
             // 
             // chkShowLineIds
             // 
@@ -191,19 +401,6 @@ namespace FreeBodySolver
             this.chkShowLineIds.UseVisualStyleBackColor = true;
             this.chkShowLineIds.CheckedChanged += new System.EventHandler(this.ChkDisplayOption_CheckedChanged);
             // 
-            // chkShowMinMax
-            // 
-            this.chkShowMinMax.AutoSize = true;
-            this.chkShowMinMax.Checked = true;
-            this.chkShowMinMax.CheckState = System.Windows.Forms.CheckState.Checked;
-            this.chkShowMinMax.Location = new System.Drawing.Point(15, 87);
-            this.chkShowMinMax.Name = "chkShowMinMax";
-            this.chkShowMinMax.Size = new System.Drawing.Size(102, 17);
-            this.chkShowMinMax.TabIndex = 10;
-            this.chkShowMinMax.Text = "Min/Max Göster";
-            this.chkShowMinMax.UseVisualStyleBackColor = true;
-            this.chkShowMinMax.CheckedChanged += new System.EventHandler(this.ChkDisplayOption_CheckedChanged);
-            // 
             // chkShowDimensions
             // 
             this.chkShowDimensions.AutoSize = true;
@@ -217,6 +414,32 @@ namespace FreeBodySolver
             this.chkShowDimensions.UseVisualStyleBackColor = true;
             this.chkShowDimensions.CheckedChanged += new System.EventHandler(this.ChkDisplayOption_CheckedChanged);
             // 
+            // chkShowMinMax
+            // 
+            this.chkShowMinMax.AutoSize = true;
+            this.chkShowMinMax.Checked = true;
+            this.chkShowMinMax.CheckState = System.Windows.Forms.CheckState.Checked;
+            this.chkShowMinMax.Location = new System.Drawing.Point(15, 87);
+            this.chkShowMinMax.Name = "chkShowMinMax";
+            this.chkShowMinMax.Size = new System.Drawing.Size(102, 17);
+            this.chkShowMinMax.TabIndex = 10;
+            this.chkShowMinMax.Text = "Min/Max Göster";
+            this.chkShowMinMax.UseVisualStyleBackColor = true;
+            this.chkShowMinMax.CheckedChanged += new System.EventHandler(this.ChkDisplayOption_CheckedChanged);
+            // 
+            // chkShowNodeIds
+            // 
+            this.chkShowNodeIds.AutoSize = true;
+            this.chkShowNodeIds.Checked = true;
+            this.chkShowNodeIds.CheckState = System.Windows.Forms.CheckState.Checked;
+            this.chkShowNodeIds.Location = new System.Drawing.Point(15, 64);
+            this.chkShowNodeIds.Name = "chkShowNodeIds";
+            this.chkShowNodeIds.Size = new System.Drawing.Size(103, 17);
+            this.chkShowNodeIds.TabIndex = 8;
+            this.chkShowNodeIds.Text = "Node No Göster";
+            this.chkShowNodeIds.UseVisualStyleBackColor = true;
+            this.chkShowNodeIds.CheckedChanged += new System.EventHandler(this.ChkDisplayOption_CheckedChanged);
+            // 
             // chkShowSectionInfo
             // 
             this.chkShowSectionInfo.AutoSize = true;
@@ -229,130 +452,6 @@ namespace FreeBodySolver
             this.chkShowSectionInfo.Text = "Kesit/Malzeme Göster";
             this.chkShowSectionInfo.UseVisualStyleBackColor = true;
             this.chkShowSectionInfo.CheckedChanged += new System.EventHandler(this.ChkDisplayOption_CheckedChanged);
-            // 
-            // lblLineA
-            // 
-            this.lblLineA.AutoSize = true;
-            this.lblLineA.Location = new System.Drawing.Point(2, 54);
-            this.lblLineA.Name = "lblLineA";
-            this.lblLineA.Size = new System.Drawing.Size(55, 13);
-            this.lblLineA.TabIndex = 13;
-            this.lblLineA.Text = "StartNode";
-            // 
-            // txtLineA
-            // 
-            this.txtLineA.Location = new System.Drawing.Point(63, 51);
-            this.txtLineA.Name = "txtLineA";
-            this.txtLineA.Size = new System.Drawing.Size(60, 20);
-            this.txtLineA.TabIndex = 14;
-            // 
-            // lblLineB
-            // 
-            this.lblLineB.AutoSize = true;
-            this.lblLineB.Location = new System.Drawing.Point(129, 54);
-            this.lblLineB.Name = "lblLineB";
-            this.lblLineB.Size = new System.Drawing.Size(52, 13);
-            this.lblLineB.TabIndex = 15;
-            this.lblLineB.Text = "EndNode";
-            // 
-            // txtLineB
-            // 
-            this.txtLineB.Location = new System.Drawing.Point(187, 51);
-            this.txtLineB.Name = "txtLineB";
-            this.txtLineB.Size = new System.Drawing.Size(60, 20);
-            this.txtLineB.TabIndex = 16;
-            // 
-            // btnAddLine
-            // 
-            this.btnAddLine.Location = new System.Drawing.Point(253, 48);
-            this.btnAddLine.Name = "btnAddLine";
-            this.btnAddLine.Size = new System.Drawing.Size(90, 25);
-            this.btnAddLine.TabIndex = 17;
-            this.btnAddLine.Text = "Add Line";
-            this.btnAddLine.UseVisualStyleBackColor = true;
-            this.btnAddLine.Click += new System.EventHandler(this.BtnAddLine_Click);
-            // 
-            // btnAddLineBySelect
-            // 
-            this.btnAddLineBySelect.Location = new System.Drawing.Point(349, 48);
-            this.btnAddLineBySelect.Name = "btnAddLineBySelect";
-            this.btnAddLineBySelect.Size = new System.Drawing.Size(120, 25);
-            this.btnAddLineBySelect.TabIndex = 18;
-            this.btnAddLineBySelect.Text = "Add Line (select)";
-            this.btnAddLineBySelect.UseVisualStyleBackColor = true;
-            this.btnAddLineBySelect.Click += new System.EventHandler(this.BtnAddLineBySelect_Click);
-            // 
-            // btnAddLoadLine
-            // 
-            this.btnAddLoadLine.Location = new System.Drawing.Point(238, 49);
-            this.btnAddLoadLine.Name = "btnAddLoadLine";
-            this.btnAddLoadLine.Size = new System.Drawing.Size(110, 25);
-            this.btnAddLoadLine.TabIndex = 19;
-            this.btnAddLoadLine.Text = "Add Line Load";
-            this.btnAddLoadLine.UseVisualStyleBackColor = true;
-            this.btnAddLoadLine.Click += new System.EventHandler(this.BtnAddLoadLine_Click);
-            // 
-            // cmbSectionDb
-            // 
-            this.cmbSectionDb.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
-            this.cmbSectionDb.FormattingEnabled = true;
-            this.cmbSectionDb.Location = new System.Drawing.Point(122, 52);
-            this.cmbSectionDb.Name = "cmbSectionDb";
-            this.cmbSectionDb.Size = new System.Drawing.Size(110, 21);
-            this.cmbSectionDb.TabIndex = 20;
-            this.cmbSectionDb.DropDown += new System.EventHandler(this.CmbSectionDb_DropDown);
-            this.cmbSectionDb.SelectionChangeCommitted += new System.EventHandler(this.CmbSectionDb_SelectionChangeCommitted);
-            this.cmbSectionDb.Format += new System.Windows.Forms.ListControlConvertEventHandler(this.CmbSectionDb_Format);
-            // 
-            // btnAddSupport
-            // 
-            this.btnAddSupport.Location = new System.Drawing.Point(253, 79);
-            this.btnAddSupport.Name = "btnAddSupport";
-            this.btnAddSupport.Size = new System.Drawing.Size(90, 25);
-            this.btnAddSupport.TabIndex = 21;
-            this.btnAddSupport.Text = "Add Support";
-            this.btnAddSupport.UseVisualStyleBackColor = true;
-            this.btnAddSupport.Click += new System.EventHandler(this.BtnAddSupport_Click);
-            // 
-            // btnDeleteSupport
-            // 
-            this.btnDeleteSupport.Location = new System.Drawing.Point(475, 79);
-            this.btnDeleteSupport.Name = "btnDeleteSupport";
-            this.btnDeleteSupport.Size = new System.Drawing.Size(90, 25);
-            this.btnDeleteSupport.TabIndex = 22;
-            this.btnDeleteSupport.Text = "Delete Support";
-            this.btnDeleteSupport.UseVisualStyleBackColor = true;
-            this.btnDeleteSupport.Click += new System.EventHandler(this.BtnDeleteSupport_Click);
-            // 
-            // btnDeleteNode
-            // 
-            this.btnDeleteNode.Location = new System.Drawing.Point(475, 16);
-            this.btnDeleteNode.Name = "btnDeleteNode";
-            this.btnDeleteNode.Size = new System.Drawing.Size(90, 25);
-            this.btnDeleteNode.TabIndex = 23;
-            this.btnDeleteNode.Text = "Delete Node";
-            this.btnDeleteNode.UseVisualStyleBackColor = true;
-            this.btnDeleteNode.Click += new System.EventHandler(this.BtnDeleteNode_Click);
-            // 
-            // btnDeleteLine
-            // 
-            this.btnDeleteLine.Location = new System.Drawing.Point(475, 48);
-            this.btnDeleteLine.Name = "btnDeleteLine";
-            this.btnDeleteLine.Size = new System.Drawing.Size(90, 25);
-            this.btnDeleteLine.TabIndex = 24;
-            this.btnDeleteLine.Text = "Delete Line";
-            this.btnDeleteLine.UseVisualStyleBackColor = true;
-            this.btnDeleteLine.Click += new System.EventHandler(this.BtnDeleteLine_Click);
-            // 
-            // btnClear
-            // 
-            this.btnClear.Location = new System.Drawing.Point(238, 80);
-            this.btnClear.Name = "btnClear";
-            this.btnClear.Size = new System.Drawing.Size(110, 25);
-            this.btnClear.TabIndex = 25;
-            this.btnClear.Text = "Seçimi Temizle";
-            this.btnClear.UseVisualStyleBackColor = true;
-            this.btnClear.Click += new System.EventHandler(this.BtnClear_Click);
             // 
             // btnZoomExtent
             // 
@@ -473,28 +572,6 @@ namespace FreeBodySolver
             this.btnRedo.UseVisualStyleBackColor = true;
             this.btnRedo.Click += new System.EventHandler(this.BtnRedo_Click);
             // 
-            // btnSection
-            // 
-            this.btnSection.BackColor = System.Drawing.Color.LightCyan;
-            this.btnSection.Location = new System.Drawing.Point(6, 48);
-            this.btnSection.Name = "btnSection";
-            this.btnSection.Size = new System.Drawing.Size(110, 25);
-            this.btnSection.TabIndex = 37;
-            this.btnSection.Text = "Sections";
-            this.btnSection.UseVisualStyleBackColor = false;
-            this.btnSection.Click += new System.EventHandler(this.BtnSection_Click);
-            // 
-            // btnAssignMaterial
-            // 
-            this.btnAssignMaterial.BackColor = System.Drawing.Color.LightCyan;
-            this.btnAssignMaterial.Location = new System.Drawing.Point(6, 18);
-            this.btnAssignMaterial.Name = "btnAssignMaterial";
-            this.btnAssignMaterial.Size = new System.Drawing.Size(110, 25);
-            this.btnAssignMaterial.TabIndex = 38;
-            this.btnAssignMaterial.Text = "Material";
-            this.btnAssignMaterial.UseVisualStyleBackColor = false;
-            this.btnAssignMaterial.Click += new System.EventHandler(this.BtnAssignMaterial_Click);
-            // 
             // btnDesignCheck
             // 
             this.btnDesignCheck.BackColor = System.Drawing.Color.Gray;
@@ -513,9 +590,9 @@ namespace FreeBodySolver
             // 
             this.canvas.BackColor = System.Drawing.Color.White;
             this.canvas.Dock = System.Windows.Forms.DockStyle.Fill;
-            this.canvas.Location = new System.Drawing.Point(0, 177);
+            this.canvas.Location = new System.Drawing.Point(0, 203);
             this.canvas.Name = "canvas";
-            this.canvas.Size = new System.Drawing.Size(890, 580);
+            this.canvas.Size = new System.Drawing.Size(890, 554);
             this.canvas.TabIndex = 1;
             this.canvas.TabStop = false;
             this.canvas.Paint += new System.Windows.Forms.PaintEventHandler(this.Canvas_Paint);
@@ -538,10 +615,10 @@ namespace FreeBodySolver
             // 
             this.lstNodes.Dock = System.Windows.Forms.DockStyle.Right;
             this.lstNodes.FormattingEnabled = true;
-            this.lstNodes.Location = new System.Drawing.Point(1070, 177);
+            this.lstNodes.Location = new System.Drawing.Point(1070, 203);
             this.lstNodes.Name = "lstNodes";
             this.lstNodes.SelectionMode = System.Windows.Forms.SelectionMode.MultiExtended;
-            this.lstNodes.Size = new System.Drawing.Size(180, 580);
+            this.lstNodes.Size = new System.Drawing.Size(180, 554);
             this.lstNodes.TabIndex = 3;
             this.lstNodes.SelectedIndexChanged += new System.EventHandler(this.LstNodes_SelectedIndexChanged);
             // 
@@ -549,77 +626,12 @@ namespace FreeBodySolver
             // 
             this.lstLines.Dock = System.Windows.Forms.DockStyle.Right;
             this.lstLines.FormattingEnabled = true;
-            this.lstLines.Location = new System.Drawing.Point(890, 177);
+            this.lstLines.Location = new System.Drawing.Point(890, 203);
             this.lstLines.Name = "lstLines";
             this.lstLines.SelectionMode = System.Windows.Forms.SelectionMode.MultiExtended;
-            this.lstLines.Size = new System.Drawing.Size(180, 580);
+            this.lstLines.Size = new System.Drawing.Size(180, 554);
             this.lstLines.TabIndex = 2;
             this.lstLines.SelectedIndexChanged += new System.EventHandler(this.LstLines_SelectedIndexChanged);
-            // 
-            // label1
-            // 
-            this.label1.AutoSize = true;
-            this.label1.Location = new System.Drawing.Point(119, 36);
-            this.label1.Name = "label1";
-            this.label1.Size = new System.Drawing.Size(92, 13);
-            this.label1.TabIndex = 40;
-            this.label1.Text = "Section Database";
-            // 
-            // groupBox1
-            // 
-            this.groupBox1.Controls.Add(this.chkShowLineIds);
-            this.groupBox1.Controls.Add(this.chkShowDimensions);
-            this.groupBox1.Controls.Add(this.chkShowMinMax);
-            this.groupBox1.Controls.Add(this.chkShowNodeIds);
-            this.groupBox1.Controls.Add(this.chkShowSectionInfo);
-            this.groupBox1.Location = new System.Drawing.Point(957, 12);
-            this.groupBox1.Name = "groupBox1";
-            this.groupBox1.Size = new System.Drawing.Size(147, 155);
-            this.groupBox1.TabIndex = 41;
-            this.groupBox1.TabStop = false;
-            this.groupBox1.Text = "View States";
-            // 
-            // groupBox2
-            // 
-            this.groupBox2.Controls.Add(this.lblNodeId);
-            this.groupBox2.Controls.Add(this.btnDeleteLine);
-            this.groupBox2.Controls.Add(this.btnDeleteNode);
-            this.groupBox2.Controls.Add(this.txtNodeId);
-            this.groupBox2.Controls.Add(this.btnDeleteSupport);
-            this.groupBox2.Controls.Add(this.lblNodeX);
-            this.groupBox2.Controls.Add(this.btnAddSupport);
-            this.groupBox2.Controls.Add(this.txtNodeX);
-            this.groupBox2.Controls.Add(this.lblNodeY);
-            this.groupBox2.Controls.Add(this.btnAddLineBySelect);
-            this.groupBox2.Controls.Add(this.txtNodeY);
-            this.groupBox2.Controls.Add(this.btnAddLine);
-            this.groupBox2.Controls.Add(this.btnAddNode);
-            this.groupBox2.Controls.Add(this.txtLineB);
-            this.groupBox2.Controls.Add(this.lblLineB);
-            this.groupBox2.Controls.Add(this.lblLineA);
-            this.groupBox2.Controls.Add(this.txtLineA);
-            this.groupBox2.Location = new System.Drawing.Point(12, 46);
-            this.groupBox2.Name = "groupBox2";
-            this.groupBox2.Size = new System.Drawing.Size(571, 121);
-            this.groupBox2.TabIndex = 42;
-            this.groupBox2.TabStop = false;
-            this.groupBox2.Text = "Geometry";
-            // 
-            // definitions
-            // 
-            this.definitions.Controls.Add(this.btnAssignMaterial);
-            this.definitions.Controls.Add(this.btnSection);
-            this.definitions.Controls.Add(this.btnClear);
-            this.definitions.Controls.Add(this.cmbSectionDb);
-            this.definitions.Controls.Add(this.label1);
-            this.definitions.Controls.Add(this.btnAddLoad);
-            this.definitions.Controls.Add(this.btnAddLoadLine);
-            this.definitions.Location = new System.Drawing.Point(589, 46);
-            this.definitions.Name = "definitions";
-            this.definitions.Size = new System.Drawing.Size(362, 121);
-            this.definitions.TabIndex = 43;
-            this.definitions.TabStop = false;
-            this.definitions.Text = "Definitions";
             // 
             // NodeLineForm
             // 
@@ -636,13 +648,13 @@ namespace FreeBodySolver
             this.Resize += new System.EventHandler(this.NodeLineForm_Resize);
             this.topPanel.ResumeLayout(false);
             this.topPanel.PerformLayout();
-            ((System.ComponentModel.ISupportInitialize)(this.canvas)).EndInit();
-            this.groupBox1.ResumeLayout(false);
-            this.groupBox1.PerformLayout();
-            this.groupBox2.ResumeLayout(false);
-            this.groupBox2.PerformLayout();
             this.definitions.ResumeLayout(false);
             this.definitions.PerformLayout();
+            this.groupBox2.ResumeLayout(false);
+            this.groupBox2.PerformLayout();
+            this.groupBox1.ResumeLayout(false);
+            this.groupBox1.PerformLayout();
+            ((System.ComponentModel.ISupportInitialize)(this.canvas)).EndInit();
             this.ResumeLayout(false);
 
 		}
@@ -664,6 +676,7 @@ namespace FreeBodySolver
 		private System.Windows.Forms.TextBox txtLineA;
 		private System.Windows.Forms.TextBox txtLineB;
 		private System.Windows.Forms.Button btnAddNode;
+		private System.Windows.Forms.Button btnAddNodeOnLine;
 		private System.Windows.Forms.Button btnAddLine;
 		private System.Windows.Forms.Button btnDeleteNode;
 		private System.Windows.Forms.Button btnDeleteLine;

@@ -12,5 +12,6 @@ namespace FreeBodySolver.Core
         public Dictionary<int, List<LoadEntry>> NodeLoads { get; set; }
         public Dictionary<int, List<LoadEntry>> LineLoads { get; set; }
         public int NextLineId { get; set; }
+        public bool IsImperial { get; set; }
     }
 }

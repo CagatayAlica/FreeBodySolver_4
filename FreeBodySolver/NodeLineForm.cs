@@ -77,7 +77,27 @@ namespace FreeBodySolver
 			LoadPreferences();
 			isLoadingPreferences = false;
 
+			canvas.Paint += CanvasNodeOnLine_Paint;
+			foreach (var tb in new[] { txtNodeX, txtNodeY })
+			{
+				tb.Enter += (s, e) => { var t = (TextBox)s; t.Text = StripLengthUnit(t.Text); t.SelectAll(); };
+				tb.Leave += (s, e) => AppendLengthUnit((TextBox)s);
+			}
+			AppendLengthUnit(txtNodeX); AppendLengthUnit(txtNodeY);
 			canvas.Focus();
+		}
+
+		private static string StripLengthUnit(string s)
+		{
+			s = (s ?? "").Trim();
+			while (s.Length > 0 && char.IsLetter(s[s.Length - 1])) s = s.Substring(0, s.Length - 1);
+			return s.Trim();
+		}
+
+		private void AppendLengthUnit(TextBox tb)
+		{
+			string v = StripLengthUnit(tb.Text);
+			tb.Text = (v.Length == 0 ? "" : v) + (FemSolver.IsImperial ? " ft" : " m");
 		}
 
 		private void FillSectionDb(string select)
@@ -143,7 +163,8 @@ namespace FreeBodySolver
                 Supports = this.supports.ToDictionary(k => k.Key, v => new SupportCondition(v.Value.Tx, v.Value.Ty, v.Value.Rz, v.Value.Tz, v.Value.Rx, v.Value.Ry)),
                 NodeLoads = this.nodeLoads.ToDictionary(k => k.Key, v => v.Value.Select(ld => new LoadEntry(ld.Value, ld.Group, ld.Dir)).ToList()),
                 LineLoads = this.lineLoads.ToDictionary(k => k.Key, v => v.Value.Select(ld => new LoadEntry(ld.Value, ld.Group, ld.Dir)).ToList()),
-                NextLineId = this.nextLineId
+                NextLineId = this.nextLineId,
+                IsImperial = FemSolver.IsImperial
             };
         }
 
@@ -156,6 +177,15 @@ namespace FreeBodySolver
             this.nodeLoads = snap.NodeLoads.ToDictionary(k => k.Key, v => v.Value.Select(ld => new LoadEntry(ld.Value, ld.Group, ld.Dir)).ToList());
             this.lineLoads = snap.LineLoads.ToDictionary(k => k.Key, v => v.Value.Select(ld => new LoadEntry(ld.Value, ld.Group, ld.Dir)).ToList());
             this.nextLineId = snap.NextLineId;
+            if (snap.IsImperial != FemSolver.IsImperial)
+            {
+                bool imp = snap.IsImperial;
+                if (imp) { NodeLoadUnit = "kip"; LineLoadUnit = "kip/ft"; FemSolver.E = 4176000; FemSolver.IsImperial = true; }
+                else { NodeLoadUnit = "kN"; LineLoadUnit = "kN/m"; FemSolver.E = 2e8; FemSolver.IsImperial = false; }
+                cmbUnitSystem.SelectedIndexChanged -= CmbUnitSystem_SelectedIndexChanged;
+                cmbUnitSystem.SelectedIndex = imp ? 1 : 0;
+                cmbUnitSystem.SelectedIndexChanged += CmbUnitSystem_SelectedIndexChanged;
+            }
             selectedNodeIds.Clear(); selectedLineIds.Clear();
             RefreshLists(); canvas.Invalidate(); UpdateUndoRedoButtons(); SetAnalyzedState(false);
         }
@@ -211,9 +241,9 @@ namespace FreeBodySolver
         private void BtnAddNode_Click(object sender, EventArgs e)
         {
             if (!int.TryParse(txtNodeId.Text.Trim(), out int id)) { MessageBox.Show("Geçerli bir Node ID girin.", "Hata", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
-            bool parsedX = float.TryParse(txtNodeX.Text.Trim(), NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.CurrentCulture, out float x) || float.TryParse(txtNodeX.Text.Trim(), NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out x);
+            bool parsedX = float.TryParse(StripLengthUnit(txtNodeX.Text), NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.CurrentCulture, out float x) || float.TryParse(StripLengthUnit(txtNodeX.Text), NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out x);
             if (!parsedX) { MessageBox.Show("Geçerli bir X koordinatı girin.", "Hata", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
-            bool parsedY = float.TryParse(txtNodeY.Text.Trim(), NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.CurrentCulture, out float y) || float.TryParse(txtNodeY.Text.Trim(), NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out y);
+            bool parsedY = float.TryParse(StripLengthUnit(txtNodeY.Text), NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.CurrentCulture, out float y) || float.TryParse(StripLengthUnit(txtNodeY.Text), NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out y);
             if (!parsedY) { MessageBox.Show("Geçerli bir Y koordinatı girin.", "Hata", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
             if (nodes.ContainsKey(id)) { MessageBox.Show("Bu ID zaten var.", "Hata", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
 
@@ -249,6 +279,249 @@ namespace FreeBodySolver
             }
         }
 
+        private bool addNodeOnLineMode = false;
+        private int nodeOnLineIdx = -1;
+        private bool nodeOnLineFromA = true;
+        private string nodeOnLineBuffer = "";
+
+        private void BtnAddNodeOnLine_Click(object sender, EventArgs e)
+        {
+            SetAddNodeOnLineMode(!addNodeOnLineMode);
+        }
+
+        private void SetAddNodeOnLineMode(bool on)
+        {
+            addNodeOnLineMode = on;
+            nodeOnLineIdx = -1; nodeOnLineBuffer = "";
+            if (on) { addLineMode = false; addLineFirstNode = -1; btnAddLineBySelect.Text = "Add Line (select)"; canvas.Focus(); }
+            btnAddNodeOnLine.Text = on ? "Cancel Node On Line" : "Add Node On Line";
+            statusLabel.Text = on ? "Bir cizgiye yaklasin, olcuyu yazip Enter'a basin (Esc/sag tik: cikis)." : "";
+            canvas.Invalidate();
+        }
+
+        private bool TryParseDistance(string s, out float d)
+        {
+            s = (s ?? "").Trim();
+            return float.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out d) || float.TryParse(s, NumberStyles.Float, CultureInfo.CurrentCulture, out d);
+        }
+
+        private void UpdateNodeOnLineHover(Point pt)
+        {
+            if (nodeOnLineBuffer.Length > 0) return;
+            int idx = FindLineAt(pt);
+            if (idx >= 0)
+            {
+                var ln = lines[idx];
+                nodeOnLineFromA = Distance(new PointF(pt.X, pt.Y), WorldToPixel(nodes[ln.A])) <= Distance(new PointF(pt.X, pt.Y), WorldToPixel(nodes[ln.B]));
+            }
+            if (idx != nodeOnLineIdx || idx >= 0) { nodeOnLineIdx = idx; canvas.Invalidate(); }
+        }
+
+        private void CommitNodeOnLine()
+        {
+            if (nodeOnLineIdx < 0 || nodeOnLineIdx >= lines.Count) return;
+            if (!TryParseDistance(nodeOnLineBuffer, out float d)) { statusLabel.Text = "Gecerli bir olcu girin."; return; }
+            var orig = lines[nodeOnLineIdx];
+            var pa = nodes[orig.A]; var pb = nodes[orig.B];
+            var near = nodeOnLineFromA ? pa : pb; var far = nodeOnLineFromA ? pb : pa;
+            float L = Distance(pa, pb);
+            if (L < 1e-6f) return;
+            if (d <= 1e-6f || d >= L - 1e-6f) { statusLabel.Text = $"Olcu 0 ile {L:0.###} arasinda olmali."; return; }
+            var np = new PointF(near.X + (far.X - near.X) / L * d, near.Y + (far.Y - near.Y) / L * d);
+            foreach (var kv in nodes) if (Distance(kv.Value, np) <= 1e-6f) { statusLabel.Text = "O noktada bir node var."; return; }
+
+            SaveState();
+            int id = nodes.Count == 0 ? 1 : nodes.Keys.Max() + 1;
+            nodes[id] = np;
+            SplitLineAtNode(nodeOnLineIdx, id);
+            statusLabel.Text = $"Node {id} olusturuldu, cizgi {orig.Id} bolundu.";
+            nodeOnLineBuffer = ""; nodeOnLineIdx = -1;
+            RefreshLists(); canvas.Invalidate();
+        }
+
+        private void AddLineSplitByNodes(int a, int b, float orientation)
+        {
+            var pa = nodes[a]; var pb = nodes[b];
+            float L = Distance(pa, pb);
+            var chain = new List<int> { a };
+            if (L > 1e-6f)
+            {
+                float tol = 1e-3f;
+                var between = nodes.Where(kv => kv.Key != a && kv.Key != b && DistancePointToSegment(kv.Value, pa, pb) <= tol)
+                    .Select(kv => new { kv.Key, T = ((kv.Value.X - pa.X) * (pb.X - pa.X) + (kv.Value.Y - pa.Y) * (pb.Y - pa.Y)) / (L * L) })
+                    .Where(x => x.T > 1e-6f && x.T < 1f - 1e-6f).OrderBy(x => x.T).Select(x => x.Key);
+                chain.AddRange(between);
+            }
+            chain.Add(b);
+            int added = 0;
+            for (int i = 0; i < chain.Count - 1; i++)
+            {
+                int n1 = chain[i], n2 = chain[i + 1];
+                if (lines.Any(l => (l.A == n1 && l.B == n2) || (l.A == n2 && l.B == n1))) continue;
+                lines.Add(new Line(nextLineId++, n1, n2, "", orientation)); added++;
+            }
+            if (added > 1) statusLabel.Text = $"Cizgi uzerindeki node'lardan {added} parcaya bolundu.";
+        }
+
+        private void SplitLineAtNode(int splitIndex, int id)
+        {
+            var o = lines[splitIndex];
+            var first = new Line(o.Id, o.A, id, o.SectionName, o.Orientation, o.SpringMA, -1, o.Lf_crl_P, o.Lf_crd_P, o.Lf_crl_My, o.Lf_crd_My, o.Ly, o.Lz, o.Lt, o.Ky, o.Kz, o.Kt, o.MaterialName) { Lf_crl_Mz = o.Lf_crl_Mz, Lf_crd_Mz = o.Lf_crd_Mz };
+            var second = new Line(nextLineId++, id, o.B, o.SectionName, o.Orientation, -1, o.SpringMB, o.Lf_crl_P, o.Lf_crd_P, o.Lf_crl_My, o.Lf_crd_My, o.Ly, o.Lz, o.Lt, o.Ky, o.Kz, o.Kt, o.MaterialName) { Lf_crl_Mz = o.Lf_crl_Mz, Lf_crd_Mz = o.Lf_crd_Mz };
+            lines.RemoveAt(splitIndex);
+            lines.Insert(splitIndex, first);
+            lines.Insert(splitIndex + 1, second);
+            if (lineLoads.TryGetValue(o.Id, out var ll)) lineLoads[second.Id] = ll.Select(ld => new LoadEntry(ld.Value, ld.Group, ld.Dir)).ToList();
+        }
+
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            if (addNodeOnLineMode && canvas.Focused)
+            {
+                if (keyData == Keys.Escape) { SetAddNodeOnLineMode(false); return true; }
+                if (nodeOnLineIdx >= 0)
+                {
+                    if (keyData == Keys.Enter) { CommitNodeOnLine(); return true; }
+                    if (keyData == Keys.Back) { if (nodeOnLineBuffer.Length > 0) nodeOnLineBuffer = nodeOnLineBuffer.Substring(0, nodeOnLineBuffer.Length - 1); canvas.Invalidate(); return true; }
+                    char c = '\0';
+                    if (keyData >= Keys.D0 && keyData <= Keys.D9) c = (char)('0' + (keyData - Keys.D0));
+                    else if (keyData >= Keys.NumPad0 && keyData <= Keys.NumPad9) c = (char)('0' + (keyData - Keys.NumPad0));
+                    else if (keyData == Keys.Decimal || keyData == Keys.OemPeriod || keyData == Keys.Oemcomma) c = '.';
+                    if (c != '\0')
+                    {
+                        if (c == '.' && nodeOnLineBuffer.Contains(".")) return true;
+                        nodeOnLineBuffer += c; canvas.Invalidate(); return true;
+                    }
+                }
+            }
+            return base.ProcessCmdKey(ref msg, keyData);
+        }
+
+        private int addHoverNode = -1;
+        private int addSnapKind = 0;
+        private int addSnapLine = -1;
+        private PointF addSnapWorld;
+        private PointF addMousePt;
+
+        private void UpdateAddLineHover(Point pt)
+        {
+            addHoverNode = FindNodeAt(pt);
+            addMousePt = new PointF(pt.X, pt.Y);
+            addSnapKind = 0; addSnapLine = -1;
+            if (addLineFirstNode >= 0 && addHoverNode < 0 && nodes.ContainsKey(addLineFirstNode))
+            {
+                var m = new PointF(pt.X, pt.Y);
+                var fw = nodes[addLineFirstNode];
+                float best = 12f;
+                for (int i = 0; i < lines.Count; i++)
+                {
+                    var ln = lines[i];
+                    if (ln.A == addLineFirstNode || ln.B == addLineFirstNode) continue;
+                    if (!nodes.ContainsKey(ln.A) || !nodes.ContainsKey(ln.B)) continue;
+                    var wa = nodes[ln.A]; var wb = nodes[ln.B];
+                    float d = DistancePointToSegment(m, WorldToPixel(wa), WorldToPixel(wb));
+                    if (d > best) continue;
+                    best = d;
+                    var midW = new PointF((wa.X + wb.X) / 2f, (wa.Y + wb.Y) / 2f);
+                    float l2 = (wb.X - wa.X) * (wb.X - wa.X) + (wb.Y - wa.Y) * (wb.Y - wa.Y);
+                    float t = l2 > 0 ? ((fw.X - wa.X) * (wb.X - wa.X) + (fw.Y - wa.Y) * (wb.Y - wa.Y)) / l2 : -1f;
+                    var footW = new PointF(wa.X + t * (wb.X - wa.X), wa.Y + t * (wb.Y - wa.Y));
+                    bool perpOk = t > 0.02f && t < 0.98f && Distance(footW, fw) > 1e-6f;
+                    if (perpOk && Distance(m, WorldToPixel(footW)) < Distance(m, WorldToPixel(midW))) { addSnapKind = 2; addSnapWorld = footW; }
+                    else { addSnapKind = 1; addSnapWorld = midW; }
+                    addSnapLine = i;
+                }
+            }
+            canvas.Cursor = (addHoverNode >= 0 || addSnapKind != 0) ? Cursors.Hand : Cursors.Cross;
+            canvas.Invalidate();
+        }
+
+        private void DrawAddLineHints(Graphics g)
+        {
+            using (var red = new Pen(Color.Red, 2f))
+            {
+                if (addHoverNode >= 0 && nodes.ContainsKey(addHoverNode))
+                {
+                    var p = WorldToPixel(nodes[addHoverNode]); float r = NodeRadius + 3f;
+                    g.DrawEllipse(red, p.X - r, p.Y - r, 2 * r, 2 * r);
+                }
+                if (addLineFirstNode < 0 || !nodes.ContainsKey(addLineFirstNode)) return;
+                var f = WorldToPixel(nodes[addLineFirstNode]);
+                PointF target;
+                if (addHoverNode >= 0 && nodes.ContainsKey(addHoverNode)) target = WorldToPixel(nodes[addHoverNode]);
+                else if (addSnapKind != 0) target = WorldToPixel(addSnapWorld);
+                else target = addMousePt;
+                if (addHoverNode != addLineFirstNode) g.DrawLine(red, f, target);
+                if (addSnapKind == 0) return;
+                var s = WorldToPixel(addSnapWorld);
+                if (addSnapKind == 1)
+                {
+                    g.DrawPolygon(red, new PointF[] { new PointF(s.X, s.Y - 8f), new PointF(s.X - 7f, s.Y + 5f), new PointF(s.X + 7f, s.Y + 5f) });
+                }
+                else
+                {
+                    var ln = lines[addSnapLine];
+                    var pa = WorldToPixel(nodes[ln.A]); var pb = WorldToPixel(nodes[ln.B]);
+                    float ll = Distance(pa, pb); if (ll < 1f) return;
+                    float ux = (pb.X - pa.X) / ll, uy = (pb.Y - pa.Y) / ll;
+                    float vl = Distance(f, s); if (vl < 1f) return;
+                    float vx = (f.X - s.X) / vl, vy = (f.Y - s.Y) / vl;
+                    if (ux * vx + uy * vy < 0) { }
+                    float k = 9f;
+                    var c1 = new PointF(s.X + ux * k, s.Y + uy * k);
+                    var c2 = new PointF(c1.X + vx * k, c1.Y + vy * k);
+                    var c3 = new PointF(s.X + vx * k, s.Y + vy * k);
+                    g.DrawLines(red, new PointF[] { c1, c2, c3 });
+                    g.FillEllipse(Brushes.Red, s.X - 2f, s.Y - 2f, 4f, 4f);
+                }
+            }
+        }
+
+        private void CanvasNodeOnLine_Paint(object sender, PaintEventArgs e)
+        {
+            if (addLineMode) { DrawAddLineHints(e.Graphics); return; }
+            if (!addNodeOnLineMode || nodeOnLineIdx < 0 || nodeOnLineIdx >= lines.Count) return;
+            var ln = lines[nodeOnLineIdx];
+            if (!nodes.ContainsKey(ln.A) || !nodes.ContainsKey(ln.B)) return;
+            var g = e.Graphics;
+            var wn = nodeOnLineFromA ? nodes[ln.A] : nodes[ln.B]; var wf = nodeOnLineFromA ? nodes[ln.B] : nodes[ln.A];
+            var pn = WorldToPixel(wn); var pf = WorldToPixel(wf);
+            float Lpx = Distance(pn, pf); float Lw = Distance(wn, wf);
+            if (Lpx < 1f || Lw < 1e-6f) return;
+            float ux = (pf.X - pn.X) / Lpx, uy = (pf.Y - pn.Y) / Lpx;
+            float nx = -uy, ny = ux, off = 24f;
+            bool has = TryParseDistance(nodeOnLineBuffer, out float d) && d > 0 && d < Lw;
+            float endPx = has ? d / Lw * Lpx : Lpx * 0.5f;
+            var a = new PointF(pn.X + nx * off, pn.Y + ny * off);
+            var b = new PointF(pn.X + ux * endPx + nx * off, pn.Y + uy * endPx + ny * off);
+            using (var pen = new Pen(Color.Blue, 1.5f))
+            {
+                g.DrawLine(pen, pn.X + nx * 6f, pn.Y + ny * 6f, a.X + nx * 5f, a.Y + ny * 5f);
+                g.DrawLine(pen, a, b);
+                g.FillEllipse(Brushes.Blue, a.X - 4, a.Y - 4, 8, 8);
+                float ah = 10f, aw = 4f;
+                var arrow = new PointF[]
+                {
+                    b,
+                    new PointF(b.X - ux * ah + nx * aw, b.Y - uy * ah + ny * aw),
+                    new PointF(b.X - ux * ah - nx * aw, b.Y - uy * ah - ny * aw)
+                };
+                if (endPx > ah) g.FillPolygon(Brushes.Blue, arrow);
+                if (has)
+                {
+                    var m = new PointF(pn.X + ux * endPx, pn.Y + uy * endPx);
+                    g.DrawLine(pen, m.X + nx * 6f, m.Y + ny * 6f, b.X + nx * 5f, b.Y + ny * 5f);
+                    g.FillEllipse(Brushes.Blue, m.X - 4, m.Y - 4, 8, 8);
+                }
+            }
+            string unit = FreeBodySolver.Solver.FemSolver.IsImperial ? "ft" : "m";
+            string txt = (nodeOnLineBuffer.Length > 0 ? nodeOnLineBuffer : "?") + " " + unit + "  (L=" + Lw.ToString("0.###") + ")";
+            var sz = g.MeasureString(txt, this.Font);
+            var mid = new PointF((a.X + b.X) / 2f + nx * 12f, (a.Y + b.Y) / 2f + ny * 12f);
+            g.FillRectangle(Brushes.LightYellow, mid.X - sz.Width / 2f - 2f, mid.Y - sz.Height / 2f - 1f, sz.Width + 4f, sz.Height + 2f);
+            g.DrawString(txt, this.Font, Brushes.Blue, mid.X - sz.Width / 2f, mid.Y - sz.Height / 2f);
+        }
+
         private void BtnAddLine_Click(object sender, EventArgs e)
         {
             if (!int.TryParse(txtLineA.Text.Trim(), out int a) || !int.TryParse(txtLineB.Text.Trim(), out int b)) { MessageBox.Show("Geçerli iki node ID girin.", "Hata", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
@@ -257,7 +530,7 @@ namespace FreeBodySolver
             if (lines.Any(l => (l.A == a && l.B == b) || (l.A == b && l.B == a))) { MessageBox.Show("Bu çizgi zaten var.", "Hata", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
 
             SaveState();
-            lines.Add(new Line(nextLineId++, a, b, "", 180f)); RefreshLists(); canvas.Invalidate();
+            AddLineSplitByNodes(a, b, 180f); RefreshLists(); canvas.Invalidate();
         }
 
         private void BtnAddLineBySelect_Click(object sender, EventArgs e)
@@ -466,11 +739,12 @@ namespace FreeBodySolver
                 nodes = nodes.ToDictionary(k => k.Key, v => new PointF(v.Value.X * lenMult, v.Value.Y * lenMult));
                 nodeLoads = nodeLoads.ToDictionary(k => k.Key, v => v.Value.Select(ld => new LoadEntry(ld.Value * forceMult, ld.Group, ld.Dir)).ToList());
                 lineLoads = lineLoads.ToDictionary(k => k.Key, v => v.Value.Select(ld => new LoadEntry(ld.Value * lineForceMult, ld.Group, ld.Dir)).ToList());
-                foreach (var ln in lines) { ln.Ly *= lenMult; ln.Lz *= lenMult; ln.Lt *= lenMult; }
+                foreach (var ln in lines) { if (ln.Ly >= 0) ln.Ly *= lenMult; if (ln.Lz >= 0) ln.Lz *= lenMult; if (ln.Lt >= 0) ln.Lt *= lenMult; }
             }
             if (newIsImp) { NodeLoadUnit = "kip"; LineLoadUnit = "kip/ft"; FemSolver.E = 4176000; FemSolver.IsImperial = true; }
             else { NodeLoadUnit = "kN"; LineLoadUnit = "kN/m"; FemSolver.E = 2e8; FemSolver.IsImperial = false; }
             if (nodes.Count > 0 || lines.Count > 0) { RefreshLists(); ZoomExtent(); canvas.Invalidate(); }
+            AppendLengthUnit(txtNodeX); AppendLengthUnit(txtNodeY);
         }
 
         private void BtnNewModel_Click(object sender, EventArgs e)
@@ -719,6 +993,7 @@ namespace FreeBodySolver
         {
             var pt = e.Location;
             if (e.Button == MouseButtons.Middle) { isPanning = true; lastPanPoint = e.Location; canvas.Cursor = Cursors.Hand; return; }
+            if (addNodeOnLineMode) { if (e.Button == MouseButtons.Right) SetAddNodeOnLineMode(false); return; }
             int nodeHit = FindNodeAt(pt); int lineHit = FindLineAt(pt);
 
             if (addLineMode)
@@ -730,10 +1005,20 @@ namespace FreeBodySolver
                     {
                         if (addLineFirstNode != nodeHit && !lines.Any(t => (t.A == addLineFirstNode && t.B == nodeHit) || (t.A == nodeHit && t.B == addLineFirstNode)))
                         {
-                            SaveState(); lines.Add(new Line(nextLineId++, addLineFirstNode, nodeHit, "", 0f));
+                            SaveState(); AddLineSplitByNodes(addLineFirstNode, nodeHit, 0f);
                         }
                         addLineFirstNode = -1; RefreshLists(); canvas.Invalidate();
                     }
+                }
+                else if (e.Button == MouseButtons.Left && addLineFirstNode != -1 && addSnapKind != 0 && addSnapLine >= 0 && addSnapLine < lines.Count)
+                {
+                    SaveState();
+                    int newId = nodes.Count == 0 ? 1 : nodes.Keys.Max() + 1;
+                    nodes[newId] = addSnapWorld;
+                    SplitLineAtNode(addSnapLine, newId);
+                    AddLineSplitByNodes(addLineFirstNode, newId, 0f);
+                    addLineFirstNode = -1; addSnapKind = 0; addSnapLine = -1;
+                    RefreshLists(); canvas.Invalidate();
                 }
                 else if (e.Button == MouseButtons.Right) { addLineMode = false; addLineFirstNode = -1; btnAddLineBySelect.Text = "Add Line (select)"; canvas.Invalidate(); }
                 return;
@@ -790,6 +1075,8 @@ namespace FreeBodySolver
         {
             if (isPanning) { pan = new PointF(pan.X + e.Location.X - lastPanPoint.X, pan.Y + e.Location.Y - lastPanPoint.Y); lastPanPoint = e.Location; canvas.Invalidate(); return; }
             if (isBoxSelecting) { boxCurrentPoint = e.Location; canvas.Invalidate(); return; }
+            if (addNodeOnLineMode) { UpdateNodeOnLineHover(e.Location); canvas.Cursor = Cursors.Cross; return; }
+            if (addLineMode) { UpdateAddLineHover(e.Location); return; }
             canvas.Cursor = (FindNodeAt(e.Location) >= 0) ? Cursors.Hand : Cursors.Cross;
         }
 
@@ -1305,6 +1592,9 @@ namespace FreeBodySolver
             var miDelete = new ToolStripMenuItem("Delete Node");
             miDelete.Click += BtnDeleteNode_Click;
 
+            var miCopyMoveN = new ToolStripMenuItem("Copy / Move...");
+            miCopyMoveN.Click += (s, e) => ShowCopyMoveDialog();
+
             var miSupport = new ToolStripMenuItem("Assign Support");
             miSupport.Click += BtnAddSupport_Click; // Direkt yeni pencereyi açsın
 
@@ -1326,7 +1616,69 @@ namespace FreeBodySolver
 
             miSupport.DropDownItems.AddRange(new ToolStripItem[] { miPin, miRollerY, miRollerX, miFixed, new ToolStripSeparator(), miRemoveSupport });
 
-            nodeContextMenu.Items.AddRange(new ToolStripItem[] { miSupport, miRemoveSupport, new ToolStripSeparator(), miLoad, new ToolStripSeparator(), miDelete });
+            nodeContextMenu.Items.AddRange(new ToolStripItem[] { miSupport, miRemoveSupport, new ToolStripSeparator(), miLoad, new ToolStripSeparator(), miCopyMoveN, new ToolStripSeparator(), miDelete });
+        }
+
+        private void ShowCopyMoveDialog()
+        {
+            var nodeSet = new HashSet<int>(selectedNodeIds);
+            var lineSet = lines.Where(l => selectedLineIds.Contains(l.Id)).ToList();
+            foreach (var l in lineSet) { nodeSet.Add(l.A); nodeSet.Add(l.B); }
+            nodeSet.RemoveWhere(n => !nodes.ContainsKey(n));
+            if (nodeSet.Count == 0) { MessageBox.Show("Önce node veya çizgi seçin.", "Bilgi", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
+
+            bool imp = FreeBodySolver.Solver.FemSolver.IsImperial;
+            string inUnit = imp ? "in" : "mm";
+            float toModel = imp ? 1f / 12f : 0.001f;
+            using (var f = new Form { Text = "Copy / Move", ClientSize = new Size(260, 185), StartPosition = FormStartPosition.CenterParent, FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false })
+            {
+                var lx = new Label { Text = "dX (" + inUnit + ") :", Location = new Point(12, 17), AutoSize = true };
+                var tx = new TextBox { Text = "0", Location = new Point(75, 14), Width = 165 };
+                var ly = new Label { Text = "dY (" + inUnit + ") :", Location = new Point(12, 49), AutoSize = true };
+                var ty = new TextBox { Text = "0", Location = new Point(75, 46), Width = 165 };
+                var btnMove = new Button { Text = "Move", Location = new Point(30, 90), Width = 90 };
+                var btnCopy = new Button { Text = "Copy", Location = new Point(140, 90), Width = 90 };
+                var btnCancelCm = new Button { Text = "Cancel", Location = new Point(30, 135), Width = 200, DialogResult = DialogResult.Cancel };
+                bool doCopy = false;
+                btnMove.Click += (s, e) => { doCopy = false; f.DialogResult = DialogResult.OK; };
+                btnCopy.Click += (s, e) => { doCopy = true; f.DialogResult = DialogResult.OK; };
+                f.Controls.AddRange(new Control[] { lx, tx, ly, ty, btnMove, btnCopy, btnCancelCm });
+                f.AcceptButton = btnMove; f.CancelButton = btnCancelCm;
+                if (f.ShowDialog(this) != DialogResult.OK) return;
+                if (!TryParseDistance(tx.Text, out float dx) || !TryParseDistance(ty.Text, out float dy)) { MessageBox.Show("Geçerli dX ve dY girin.", "Hata", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
+                dx *= toModel; dy *= toModel;
+                if (Math.Abs(dx) < 1e-9f && Math.Abs(dy) < 1e-9f) return;
+
+                SaveState();
+                if (!doCopy)
+                {
+                    foreach (var id in nodeSet) nodes[id] = new PointF(nodes[id].X + dx, nodes[id].Y + dy);
+                    statusLabel.Text = $"{nodeSet.Count} node tasindi (dX={dx / toModel} {inUnit}, dY={dy / toModel} {inUnit}).";
+                }
+                else
+                {
+                    var map = new Dictionary<int, int>();
+                    int nextNode = nodes.Keys.Max() + 1;
+                    foreach (var id in nodeSet.OrderBy(x => x))
+                    {
+                        int nid = nextNode++; map[id] = nid;
+                        nodes[nid] = new PointF(nodes[id].X + dx, nodes[id].Y + dy);
+                        if (supports.TryGetValue(id, out var sc)) supports[nid] = new SupportCondition(sc.Tx, sc.Ty, sc.Rz, sc.Tz, sc.Rx, sc.Ry);
+                        if (nodeLoads.TryGetValue(id, out var nl)) nodeLoads[nid] = nl.Select(ld => new LoadEntry(ld.Value, ld.Group, ld.Dir)).ToList();
+                    }
+                    var toCopy = lines.Where(l => selectedLineIds.Contains(l.Id) || (selectedNodeIds.Contains(l.A) && selectedNodeIds.Contains(l.B))).ToList();
+                    foreach (var o in toCopy)
+                    {
+                        int newLineId = nextLineId++;
+                        lines.Add(new Line(newLineId, map[o.A], map[o.B], o.SectionName, o.Orientation, o.SpringMA, o.SpringMB, o.Lf_crl_P, o.Lf_crd_P, o.Lf_crl_My, o.Lf_crd_My, o.Ly, o.Lz, o.Lt, o.Ky, o.Kz, o.Kt, o.MaterialName) { Lf_crl_Mz = o.Lf_crl_Mz, Lf_crd_Mz = o.Lf_crd_Mz });
+                        if (lineLoads.TryGetValue(o.Id, out var ll)) lineLoads[newLineId] = ll.Select(ld => new LoadEntry(ld.Value, ld.Group, ld.Dir)).ToList();
+                    }
+                    selectedNodeIds = new HashSet<int>(map.Values);
+                    selectedLineIds.Clear();
+                    statusLabel.Text = $"{map.Count} node ve {toCopy.Count} cizgi kopyalandi.";
+                }
+                RefreshLists(); canvas.Invalidate();
+            }
         }
 
         private void EnsureLineContextMenu()
@@ -1549,6 +1901,10 @@ namespace FreeBodySolver
             lineContextMenu.Items.Add(new ToolStripSeparator());
             lineContextMenu.Items.Add(miLoad);
             lineContextMenu.Items.Add(miDsmParams);
+            lineContextMenu.Items.Add(new ToolStripSeparator());
+            var miCopyMoveL = new ToolStripMenuItem("Copy / Move...");
+            miCopyMoveL.Click += (s, e) => ShowCopyMoveDialog();
+            lineContextMenu.Items.Add(miCopyMoveL);
             lineContextMenu.Items.Add(new ToolStripSeparator());
             lineContextMenu.Items.Add(miDelete);
         }
