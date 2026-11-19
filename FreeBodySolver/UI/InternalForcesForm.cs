@@ -1,413 +1,769 @@
-﻿using FreeBodySolver.Core;
-using FreeBodySolver.Models;
-using FreeBodySolver.Sections;
-using FreeBodySolver.Solver;
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
 using System.Windows.Forms;
+using FreeBodySolver.Models;
+using FreeBodySolver.Solver;
+using FreeBodySolver.Solver.Core;
 
 namespace FreeBodySolver.UI
 {
-    // : Form ibaresi bu sınıfın bir pencere (Windows Form) olduğunu belirtir.
-    public class InternalForcesForm : Form
+    public partial class InternalForcesForm : Form
     {
-        private ComboBox cmbGroup, cmbLine, cmbDiagramType;
-        private DataGridView dgv;
-        private PictureBox diagramCanvas;
-
         private List<Line> lines;
         private Dictionary<int, PointF> nodes;
         private Dictionary<int, int> nodeMap;
         private Dictionary<string, (double[] U, double[] R)> results;
         private Dictionary<int, List<LoadEntry>> lineLoads;
+        private string currentCombo;
+        private ComboBox cmbCombo;
+        private ComboBox cmbForceType;
+        private NumericUpDown numScale;
 
-        // Visual Studio'nun bulamadığı 6 parametreli Constructor (Yapıcı Metot) buradadır:
-        public InternalForcesForm(List<Line> lines, Dictionary<int, PointF> nodes, Dictionary<int, int> nodeMap, Dictionary<string, (double[] U, double[] R)> results, Dictionary<int, List<LoadEntry>> lineLoads, string initialGroup)
+        // --- GÖRÜNÜM KONTROLLERİ ---
+        private CheckBox chkShowNodeIds;
+        private CheckBox chkShowLineIds;
+        private CheckBox chkShowMinMax;
+
+        private PictureBox canvas;
+        private DataGridView dgvTable;
+        private float zoom = 1f;
+        private PointF pan = new PointF(0, 0);
+
+        private PointF currentMouseLoc;
+        private string hoverText = "";
+        private bool isHovering = false;
+        private Dictionary<int, SupportCondition> supports;
+
+        private class LineDataCache
         {
-            this.Text = "Eleman İç Kuvvetleri ve Diyagramlar";
+            public double[] X, N, Vx, Vy, Mx, My, D_raw, D_disp;
+            public double MaxN, MaxVx, MaxVy, MaxMx, MaxMy, MaxD;
+        }
+        private Dictionary<int, LineDataCache> processedData = new Dictionary<int, LineDataCache>();
+        private double maxGlobalDisp = 1e-9;
 
-            this.nodes = nodes;
-            float minX = 0, maxX = 0;
-            if (nodes.Count > 0)
-            {
-                minX = nodes.Values.Min(v => v.X);
-                maxX = nodes.Values.Max(v => v.X);
-            }
-            float totalLength = maxX - minX;
-
-            int desiredWidth = 900;
-            if (totalLength > 0)
-            {
-                desiredWidth = (int)(totalLength * 150) + 200;
-                int maxScreenWidth = Screen.PrimaryScreen.WorkingArea.Width - 100;
-                desiredWidth = Math.Max(750, Math.Min(desiredWidth, maxScreenWidth));
-            }
-            this.Size = new Size(desiredWidth, 750);
-            this.StartPosition = FormStartPosition.CenterParent;
-
+        public InternalForcesForm(List<Line> lines, Dictionary<int, PointF> nodes, Dictionary<int, int> nodeMap, Dictionary<string, (double[] U, double[] R)> results, Dictionary<int, List<LoadEntry>> lineLoads, string activeGroup, Dictionary<int, SupportCondition> supports)
+        {
             this.lines = lines;
+            this.nodes = nodes;
+            this.supports = supports;
             this.nodeMap = nodeMap;
             this.results = results;
             this.lineLoads = lineLoads;
+            this.currentCombo = activeGroup;
 
-            Panel pnlTop = new Panel { Dock = DockStyle.Top, Height = 45 };
+            this.Text = "İç Kuvvet ve Deformasyon Analizi";
+            this.Size = new Size(1200, 850);
+            this.StartPosition = FormStartPosition.CenterParent;
 
-            cmbGroup = new ComboBox { Location = new Point(10, 12), Width = 120, DropDownStyle = ComboBoxStyle.DropDownList };
-            foreach (var g in results.Keys) cmbGroup.Items.Add(g);
-            cmbGroup.SelectedItem = initialGroup;
+            // --- 1. ÜST KONTROL PANELİ ---
+            Panel pnlTop = new Panel { Dock = DockStyle.Top, Height = 75 };
+            Label lblCombo = new Label { Text = "Yük Kombinasyonu:", Location = new Point(10, 15), AutoSize = true, Font = new Font(this.Font, FontStyle.Bold) };
+            cmbCombo = new ComboBox { Location = new Point(150, 12), Width = 180, DropDownStyle = ComboBoxStyle.DropDownList };
+            foreach (var k in results.Keys) cmbCombo.Items.Add(k);
+            cmbCombo.SelectedItem = currentCombo;
+            cmbCombo.SelectedIndexChanged += (s, e) => { currentCombo = cmbCombo.SelectedItem.ToString(); this.Text = $"İç Kuvvet Analizi - {currentCombo}"; RefreshDataAndTable(); };
 
-            cmbLine = new ComboBox { Location = new Point(140, 12), Width = 180, DropDownStyle = ComboBoxStyle.DropDownList };
-            foreach (var ln in lines) cmbLine.Items.Add($"Çizgi {ln.Id} (Node {ln.A} -> {ln.B})");
-            if (cmbLine.Items.Count > 0) cmbLine.SelectedIndex = 0;
+            Label lblForce = new Label { Text = "Diyagram Tipi:", Location = new Point(350, 15), AutoSize = true, Font = new Font(this.Font, FontStyle.Bold) };
+            cmbForceType = new ComboBox { Location = new Point(470, 12), Width = 250, DropDownStyle = ComboBoxStyle.DropDownList };
+            cmbForceType.Items.Add("Eksenel Kuvvet (N)");
+            cmbForceType.Items.Add("Kesme Kuvveti (Vz) - Kuvvetli Eksen");
+            cmbForceType.Items.Add("Kesme Kuvveti (Vy) - Zayıf Eksen");
+            cmbForceType.Items.Add("Eğilme Momenti (My) - Kuvvetli Eksen");
+            cmbForceType.Items.Add("Eğilme Momenti (Mz) - Zayıf Eksen");
+            cmbForceType.Items.Add("Çökme (Global Isı Haritası - D)");
+            cmbForceType.SelectedIndex = 3;
+            cmbForceType.SelectedIndexChanged += (s, e) => canvas.Invalidate();
 
-            cmbDiagramType = new ComboBox { Location = new Point(330, 12), Width = 180, DropDownStyle = ComboBoxStyle.DropDownList };
-            cmbDiagramType.Items.AddRange(new object[] { "M (Eğilme Momenti)", "V (Kesme Kuvveti)", "N (Eksenel Kuvvet)", "d (Çökme)" });
-            cmbDiagramType.SelectedIndex = 0;
+            Label lblScale = new Label { Text = "Ölçek (Scale):", Location = new Point(10, 45), AutoSize = true, Font = new Font(this.Font, FontStyle.Bold) };
+            numScale = new NumericUpDown { Location = new Point(150, 42), Width = 100, DecimalPlaces = 2, Minimum = 0.01M, Maximum = 10000M, Increment = 0.5M, Value = 1.0M };
+            numScale.ValueChanged += (s, e) => canvas.Invalidate();
 
-            cmbGroup.SelectedIndexChanged += (s, e) => CalculateAndDisplay();
-            cmbLine.SelectedIndexChanged += (s, e) => CalculateAndDisplay();
-            cmbDiagramType.SelectedIndexChanged += (s, e) => diagramCanvas.Invalidate();
+            // --- YENİ EKLENEN GÖRÜNÜM SEÇENEKLERİ ---
+            chkShowNodeIds = new CheckBox { Text = "Node No", Location = new Point(270, 43), AutoSize = true, Checked = true };
+            chkShowLineIds = new CheckBox { Text = "Çizgi No", Location = new Point(350, 43), AutoSize = true, Checked = true };
+            chkShowMinMax = new CheckBox { Text = "Diyagram Min/Max", Location = new Point(430, 43), AutoSize = true, Checked = true };
 
-            pnlTop.Controls.Add(cmbGroup);
-            pnlTop.Controls.Add(cmbLine);
-            pnlTop.Controls.Add(cmbDiagramType);
+            // Ayarları Dosyadan Yükle
+            LoadPreferences();
 
+            chkShowNodeIds.CheckedChanged += (s, e) => { SavePreferences(); canvas.Invalidate(); };
+            chkShowLineIds.CheckedChanged += (s, e) => { SavePreferences(); canvas.Invalidate(); };
+            chkShowMinMax.CheckedChanged += (s, e) => { SavePreferences(); canvas.Invalidate(); };
+
+            pnlTop.Controls.AddRange(new Control[] { lblCombo, cmbCombo, lblForce, cmbForceType, lblScale, numScale, chkShowNodeIds, chkShowLineIds, chkShowMinMax });
+
+            // --- 2. BÖLME (SPLIT CONTAINER) ---
             SplitContainer split = new SplitContainer
             {
                 Dock = DockStyle.Fill,
                 Orientation = Orientation.Horizontal,
-                SplitterDistance = 250
+                SplitterDistance = 500
             };
 
-            dgv = new DataGridView
+            // --- 3. ÇİZİM ALANI ---
+            canvas = new PictureBox { Dock = DockStyle.Fill, BackColor = Color.White };
+            canvas.Paint += Canvas_Paint;
+            canvas.Resize += (s, e) => { ZoomExtent(); canvas.Invalidate(); };
+            canvas.MouseMove += Canvas_MouseMove;
+            canvas.MouseLeave += (s, e) => { isHovering = false; canvas.Invalidate(); };
+
+            split.Panel1.Controls.Add(canvas);
+
+            // --- 4. VERİ TABLOSU ---
+            dgvTable = new DataGridView
             {
                 Dock = DockStyle.Fill,
                 ReadOnly = true,
                 AllowUserToAddRows = false,
                 AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill,
-                RowHeadersVisible = false
+                RowHeadersVisible = false,
+                SelectionMode = DataGridViewSelectionMode.FullRowSelect,
+                AlternatingRowsDefaultCellStyle = new DataGridViewCellStyle { BackColor = Color.WhiteSmoke }
             };
 
-            dgv.Columns.Add("x", "Mesafe x (m)");
-            dgv.Columns.Add("M", "Eğilme M (kNm)");
-            dgv.Columns.Add("V", "Kesme V (kN)");
-            dgv.Columns.Add("N", "Eksenel N (kN)");
-            dgv.Columns.Add("d", "Çökme d (mm)");
+            string fUnit = FemSolver.IsImperial ? "kip" : "kN";
+            string mUnit = FemSolver.IsImperial ? "kip-ft" : "kNm";
+            string dUnit = FemSolver.IsImperial ? "in" : "mm";
 
-            diagramCanvas = new PictureBox { Dock = DockStyle.Fill, BackColor = Color.White };
-            diagramCanvas.Paint += DiagramCanvas_Paint;
+            dgvTable.Columns.Add("Line", "Çizgi ID");
+            dgvTable.Columns.Add("X", "x (m)");
+            dgvTable.Columns.Add("N", $"N ({fUnit})");
+            dgvTable.Columns.Add("Vx", $"Vz ({fUnit})");
+            dgvTable.Columns.Add("Vy", $"Vy ({fUnit})");
+            dgvTable.Columns.Add("Mx", $"My ({mUnit})");
+            dgvTable.Columns.Add("My", $"Mz ({mUnit})");
+            dgvTable.Columns.Add("D", $"Çökme D ({dUnit})");
 
-            diagramCanvas.Resize += (s, e) => diagramCanvas.Invalidate();
-            this.Resize += (s, e) => diagramCanvas.Invalidate();
-
-            split.Panel1.Controls.Add(dgv);
-            split.Panel2.Controls.Add(diagramCanvas);
+            split.Panel2.Controls.Add(dgvTable);
 
             this.Controls.Add(split);
             this.Controls.Add(pnlTop);
 
-            CalculateAndDisplay();
+            this.Load += (s, e) => { RefreshDataAndTable(); ZoomExtent(); };
         }
 
-        private void GetLineData(Line ln, string group, int segments, out double[] X, out double[] M, out double[] V, out double[] N, out double[] D)
+        // --- AYARLARI SAKLAMA / YÜKLEME ---
+        private void SavePreferences()
         {
-            X = new double[segments + 1];
-            M = new double[segments + 1];
-            V = new double[segments + 1];
-            N = new double[segments + 1];
-            D = new double[segments + 1];
-
-            double[] U = results[group].U;
-
-            var p1 = nodes[ln.A];
-            var p2 = nodes[ln.B];
-            double dx = p2.X - p1.X;
-            double dy = p2.Y - p1.Y;
-            double L = Math.Sqrt(dx * dx + dy * dy);
-            if (L < 1e-6) return;
-
-            double c = dx / L;
-            double s = dy / L;
-
-            double[] u_global = new double[6] {
-                U[nodeMap[ln.A] * 3], U[nodeMap[ln.A] * 3 + 1], U[nodeMap[ln.A] * 3 + 2],
-                U[nodeMap[ln.B] * 3], U[nodeMap[ln.B] * 3 + 1], U[nodeMap[ln.B] * 3 + 2]
-            };
-
-            double[,] T = new double[6, 6];
-            T[0, 0] = c; T[0, 1] = s; T[1, 0] = -s; T[1, 1] = c; T[2, 2] = 1;
-            T[3, 3] = c; T[3, 4] = s; T[4, 3] = -s; T[4, 4] = c; T[5, 5] = 1;
-
-            double[] u_local = FemSolver.Multiply(T, u_global);
-
-            double W_X = 0, W_Y = 0, loc_x = 0, loc_y = 0;
-            if (lineLoads.ContainsKey(ln.Id))
-            {
-                foreach (var ld in lineLoads[ln.Id].Where(l => l.Group == group))
-                {
-                    if (ld.Dir == LoadDirection.PlusX) W_X += ld.Value;
-                    if (ld.Dir == LoadDirection.MinusX) W_X -= ld.Value;
-                    if (ld.Dir == LoadDirection.PlusY) W_Y += ld.Value;
-                    if (ld.Dir == LoadDirection.MinusY) W_Y -= ld.Value;
-                    if (ld.Dir == LoadDirection.LocalPlusX) loc_x += ld.Value;
-                    if (ld.Dir == LoadDirection.LocalMinusX) loc_x -= ld.Value;
-                    if (ld.Dir == LoadDirection.LocalPlusY) loc_y += ld.Value;
-                    if (ld.Dir == LoadDirection.LocalMinusY) loc_y -= ld.Value;
-                }
-            }
-
-            double w_local_x = loc_x + W_X * c + W_Y * s;
-            double w_local_y = loc_y + (-W_X * s + W_Y * c);
-
-            double[] f_eq = new double[6] {
-                w_local_x * L / 2.0, w_local_y * L / 2.0, w_local_y * L * L / 12.0,
-                w_local_x * L / 2.0, w_local_y * L / 2.0, -w_local_y * L * L / 12.0
-            };
-
-            // --- YENİ: Seçilen Çizginin Kesit Özelliklerini Çekiyoruz ---
-            double currentA = FemSolver.A;
-            double currentI = FemSolver.I;
-
-            if (!string.IsNullOrEmpty(ln.SectionName))
-            {
-                var profile = SectionDatabase.LoadProfiles().FirstOrDefault(p => p.Name == ln.SectionName);
-                if (profile != null)
-                {
-                    SectionGenerator gen = new SectionGenerator();
-                    if (profile.ShapeType == "Lipped C Shape")
-                        gen.GenerateLippedC(profile.A, profile.B, profile.C, profile.t, profile.R, 2, 4, 4, 3);
-                    else
-                        gen.GenerateUShape(profile.A, profile.B, profile.t, profile.R, 4, 4, 3);
-
-                    currentA = gen.Area * 1e-6;
-                    currentI = gen.Ixx * 1e-12;
-                }
-            }
-            // ------------------------------------------------------------
-
-            double[,] kLocal = new double[6, 6];
-            double ea_l = FemSolver.E * currentA / L;
-            double ei_l3 = 12 * FemSolver.E * currentI / (L * L * L);
-            double ei_l2 = 6 * FemSolver.E * currentI / (L * L);
-            double ei_l = 4 * FemSolver.E * currentI / L;
-            double ei_l_2 = 2 * FemSolver.E * currentI / L;
-
-            kLocal[0, 0] = ea_l; kLocal[0, 3] = -ea_l;
-            kLocal[3, 0] = -ea_l; kLocal[3, 3] = ea_l;
-            kLocal[1, 1] = ei_l3; kLocal[1, 2] = ei_l2; kLocal[1, 4] = -ei_l3; kLocal[1, 5] = ei_l2;
-            kLocal[2, 1] = ei_l2; kLocal[2, 2] = ei_l; kLocal[2, 4] = -ei_l2; kLocal[2, 5] = ei_l_2;
-            kLocal[4, 1] = -ei_l3; kLocal[4, 2] = -ei_l2; kLocal[4, 4] = ei_l3; kLocal[4, 5] = -ei_l2;
-            kLocal[5, 1] = ei_l2; kLocal[5, 2] = ei_l_2; kLocal[5, 4] = -ei_l2; kLocal[5, 5] = ei_l;
-
-            double[] ku_local = FemSolver.Multiply(kLocal, u_local);
-            double[] f_ends = new double[6];
-            for (int i = 0; i < 6; i++) f_ends[i] = ku_local[i] - f_eq[i];
-
-            for (int i = 0; i <= segments; i++)
-            {
-                double x = (L / segments) * i;
-                X[i] = x;
-                N[i] = -f_ends[0] - w_local_x * x;
-                V[i] = f_ends[1] + w_local_y * x;
-                M[i] = -f_ends[2] + f_ends[1] * x + w_local_y * (x * x) / 2.0;
-
-                double xL = x / L;
-                double H1 = 1 - 3 * (xL * xL) + 2 * (xL * xL * xL);
-                double H2 = x * Math.Pow(1 - xL, 2);
-                double H3 = 3 * (xL * xL) - 2 * (xL * xL * xL);
-                double H4 = x * (Math.Pow(xL, 2) - xL);
-
-                double v_shape = u_local[1] * H1 + u_local[2] * H2 + u_local[4] * H3 + u_local[5] * H4;
-                // Çökme hesabında güncel atalet (currentI) kullanımı
-                double v_load = (w_local_y * x * x * Math.Pow(L - x, 2)) / (24.0 * FemSolver.E * currentI);
-                D[i] = (v_shape + v_load) * 1000.0;
-            }
-        }
-        private void CalculateAndDisplay()
-        {
-            if (cmbGroup.SelectedItem == null || cmbLine.SelectedIndex < 0) return;
-
-            string group = cmbGroup.SelectedItem.ToString();
-            Line ln = lines[cmbLine.SelectedIndex];
-
-            double[] X, M, V, N, D;
-            GetLineData(ln, group, 10, out X, out M, out V, out N, out D);
-
-            dgv.Rows.Clear();
-            for (int i = 0; i <= 10; i++)
-            {
-                dgv.Rows.Add(X[i].ToString("0.###"), M[i].ToString("0.###"), V[i].ToString("0.###"), N[i].ToString("0.###"), D[i].ToString("0.###"));
-            }
-
-            diagramCanvas.Invalidate();
-        }
-
-        private void DiagramCanvas_Paint(object sender, PaintEventArgs e)
-        {
-            var g = e.Graphics;
-            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-            if (nodes.Count == 0 || cmbGroup.SelectedItem == null) return;
-
             try
             {
-                int w = diagramCanvas.Width;
-                int h = diagramCanvas.Height;
-                float margin = 60f;
+                System.IO.File.WriteAllText("diagram_settings.txt", $"{chkShowNodeIds.Checked};{chkShowLineIds.Checked};{chkShowMinMax.Checked}");
+            }
+            catch { }
+        }
 
-                if (w <= margin * 2 || h <= margin * 2) return;
-
-                string group = cmbGroup.SelectedItem.ToString();
-                string diagType = cmbDiagramType.SelectedItem.ToString();
-
-                float minX = nodes.Values.Min(v => v.X); float maxX = nodes.Values.Max(v => v.X);
-                float minY = nodes.Values.Min(v => v.Y); float maxY = nodes.Values.Max(v => v.Y);
-
-                if (Math.Abs(maxX - minX) < 1e-6f) { minX -= 1; maxX += 1; }
-                if (Math.Abs(maxY - minY) < 1e-6f) { minY -= 0.05f; maxY += 0.05f; }
-
-                float sx = (w - 2 * margin) / (maxX - minX);
-                float sy = (h - 2 * margin) / (maxY - minY);
-
-                float dZoom = (Math.Abs(maxY - minY) <= 0.11f) ? sx : Math.Max(0.01f, Math.Min(sx, sy));
-
-                float cx = (minX + maxX) / 2f;
-                float cy = (minY + maxY) / 2f;
-
-                float panX = w / 2f - cx * dZoom;
-                float panY = h / 2f + cy * dZoom;
-
-                Func<PointF, PointF> toPix = (world) => new PointF(panX + world.X * dZoom, panY - world.Y * dZoom);
-
-                double maxAbsVal = 1e-6;
-                var lineData = new Dictionary<int, double[]>();
-
-                double[] X, M, V, N, D;
-
-                foreach (var ln in lines)
+        private void LoadPreferences()
+        {
+            try
+            {
+                if (System.IO.File.Exists("diagram_settings.txt"))
                 {
-                    if (!nodes.ContainsKey(ln.A) || !nodes.ContainsKey(ln.B)) continue;
-
-                    GetLineData(ln, group, 10, out X, out M, out V, out N, out D);
-                    double[] vals = null;
-
-                    if (diagType.StartsWith("M")) vals = M;
-                    else if (diagType.StartsWith("V")) vals = V;
-                    else if (diagType.StartsWith("N")) vals = N;
-                    else if (diagType.StartsWith("d")) vals = D;
-
-                    if (vals != null)
+                    var parts = System.IO.File.ReadAllText("diagram_settings.txt").Split(';');
+                    if (parts.Length >= 3)
                     {
-                        lineData[ln.Id] = vals;
-                        double localMax = vals.Max(v => Math.Abs(v));
-                        if (localMax > maxAbsVal) maxAbsVal = localMax;
+                        chkShowNodeIds.Checked = bool.Parse(parts[0]);
+                        chkShowLineIds.Checked = bool.Parse(parts[1]);
+                        chkShowMinMax.Checked = bool.Parse(parts[2]);
+                    }
+                }
+            }
+            catch { }
+        }
+
+        private void RefreshDataAndTable()
+        {
+            if (nodes.Count == 0 || lines.Count == 0 || string.IsNullOrEmpty(currentCombo)) return;
+
+            int segments = AnalysisResultCache.Current != null ? AnalysisResultCache.Current.Segments : 20;
+            processedData.Clear();
+            dgvTable.Rows.Clear();
+
+            var U_combo = results[currentCombo].U;
+            double uMult = FemSolver.IsImperial ? 12.0 : 1000.0;
+            maxGlobalDisp = 1e-9;
+
+            for (int i = 0; i < U_combo.Length / 3; i++)
+            {
+                double ux = U_combo[i * 3] * uMult;
+                double uy = U_combo[i * 3 + 1] * uMult;
+                double mag = Math.Sqrt(ux * ux + uy * uy);
+                if (mag > maxGlobalDisp) maxGlobalDisp = mag;
+            }
+
+            foreach (var ln in lines)
+            {
+                // YENİ HALİ: En sona "this.supports" eklendi
+                InternalForceCalculator.GetLineDataShared(ln, currentCombo, segments, nodes, nodeMap, lineLoads, results, out double[] X, out double[] My_fr, out double[] Vz_fr, out double[] N, out double[] D, out double[] Mz_fr, out double[] Vy_fr, this.supports);
+
+                double theta = ln.Orientation * Math.PI / 180.0;
+                var cache = new LineDataCache { X = X, N = N, Vx = new double[X.Length], Vy = new double[X.Length], Mx = new double[X.Length], My = new double[X.Length], D_raw = D, D_disp = new double[X.Length] };
+
+                double d_A = D[0]; double d_B = D[segments]; double maxRelD = 0;
+                for (int i = 0; i < X.Length; i++)
+                {
+                    // Oryantasyon rotasyonu uyguluyoruz (Vx->Vz ve Mx->My UI uyumu için isimleri koruyoruz)
+                    cache.Vx[i] = Vz_fr[i] * Math.Cos(theta) - Vy_fr[i] * Math.Sin(theta);
+                    cache.Vy[i] = Vz_fr[i] * Math.Sin(theta) + Vy_fr[i] * Math.Cos(theta);
+                    cache.Mx[i] = My_fr[i] * Math.Cos(theta) - Mz_fr[i] * Math.Sin(theta);
+                    cache.My[i] = My_fr[i] * Math.Sin(theta) + Mz_fr[i] * Math.Cos(theta);
+
+                    float r = (float)i / segments;
+
+                    // Eksik eksi (-) operatörü düzeltildi
+                    double rel_D = D[i] - (d_A + (d_B - d_A) * r);
+                    cache.D_disp[i] = rel_D;
+                    if (Math.Abs(rel_D) > Math.Abs(maxRelD)) maxRelD = rel_D;
+
+                    dgvTable.Rows.Add(ln.Id, X[i].ToString("0.###"), cache.N[i].ToString("0.###"), cache.Vx[i].ToString("0.###"), cache.Vy[i].ToString("0.###"), cache.Mx[i].ToString("0.###"), cache.My[i].ToString("0.###"), cache.D_disp[i].ToString("0.###"));
+                }
+
+                cache.MaxN = cache.N.OrderByDescending(v => Math.Abs(v)).First();
+                cache.MaxVx = cache.Vx.OrderByDescending(v => Math.Abs(v)).First();
+                cache.MaxVy = cache.Vy.OrderByDescending(v => Math.Abs(v)).First();
+                cache.MaxMx = cache.Mx.OrderByDescending(v => Math.Abs(v)).First();
+                cache.MaxMy = cache.My.OrderByDescending(v => Math.Abs(v)).First();
+                cache.MaxD = maxRelD;
+
+                processedData[ln.Id] = cache;
+            }
+            canvas.Invalidate();
+        }
+
+        private PointF WorldToPixel(PointF world)
+        {
+            return new PointF(pan.X + world.X * zoom, pan.Y - world.Y * zoom);
+        }
+
+        private PointF GetNodeScreenLocation(int id)
+        {
+            PointF pw = nodes[id];
+            if (cmbForceType.SelectedIndex == 5 && !string.IsNullOrEmpty(currentCombo))
+            {
+                double uMult = FemSolver.IsImperial ? 12.0 : 1000.0;
+                double ux_mm = results[currentCombo].U[nodeMap[id] * 3] * uMult;
+                double uy_mm = results[currentCombo].U[nodeMap[id] * 3 + 1] * uMult;
+
+                float userScale = (float)numScale.Value;
+                float maxPixels = 80f * userScale;
+                float scalePx = (float)(maxPixels / maxGlobalDisp);
+                float scaleWorld = scalePx / zoom;
+
+                pw = new PointF(pw.X + (float)(ux_mm * scaleWorld), pw.Y + (float)(uy_mm * scaleWorld));
+            }
+            return WorldToPixel(pw);
+        }
+
+        private void Canvas_MouseMove(object sender, MouseEventArgs e)
+        {
+            currentMouseLoc = e.Location;
+            string newHoverText = "";
+            int forceType = cmbForceType.SelectedIndex;
+
+            if (forceType != 5 && nodes.Count > 0 && lines.Count > 0 && !string.IsNullOrEmpty(currentCombo))
+            {
+                foreach (var kv in nodes)
+                {
+                    PointF screenPt = GetNodeScreenLocation(kv.Key);
+                    float dist = (float)Math.Sqrt((screenPt.X - e.X) * (screenPt.X - e.X) + (screenPt.Y - e.Y) * (screenPt.Y - e.Y));
+                    if (dist < 12f)
+                    {
+                        newHoverText = $"Düğüm N{kv.Key}";
+                        break;
                     }
                 }
 
-                float diagHeightLimit = Math.Min(80f, h / 3f);
-
-                foreach (var ln in lines)
+                if (string.IsNullOrEmpty(newHoverText))
                 {
-                    if (!nodes.ContainsKey(ln.A) || !nodes.ContainsKey(ln.B)) continue;
+                    float minDist = float.MaxValue;
+                    int closestLineId = -1;
+                    float closestT = 0;
 
-                    var pA = toPix(nodes[ln.A]);
-                    var pB = toPix(nodes[ln.B]);
-
-                    if (lineData.ContainsKey(ln.Id))
+                    foreach (var ln in lines)
                     {
-                        double[] vals = lineData[ln.Id];
-                        float dx = pB.X - pA.X; float dy = pB.Y - pA.Y;
-                        float L_pix = (float)Math.Sqrt(dx * dx + dy * dy);
+                        PointF pA = GetNodeScreenLocation(ln.A);
+                        PointF pB = GetNodeScreenLocation(ln.B);
 
-                        if (L_pix > 0)
+                        float l2 = (pB.X - pA.X) * (pB.X - pA.X) + (pB.Y - pA.Y) * (pB.Y - pA.Y);
+                        float t = 0;
+                        float dist = 0;
+
+                        if (l2 == 0) dist = (float)Math.Sqrt((e.X - pA.X) * (e.X - pA.X) + (e.Y - pA.Y) * (e.Y - pA.Y));
+                        else
                         {
-                            float nx = -dy / L_pix; float ny = dx / L_pix;
+                            t = ((e.X - pA.X) * (pB.X - pA.X) + (e.Y - pA.Y) * (pB.Y - pA.Y)) / l2;
+                            t = Math.Max(0, Math.Min(1, t));
+                            PointF proj = new PointF(pA.X + t * (pB.X - pA.X), pA.Y + t * (pB.Y - pA.Y));
+                            dist = (float)Math.Sqrt((e.X - proj.X) * (e.X - proj.X) + (e.Y - proj.Y) * (e.Y - proj.Y));
+                        }
 
-                            List<PointF> poly = new List<PointF>();
-                            poly.Add(pA);
-
-                            int maxIdx = 0;
-                            int minIdx = 0;
-                            double maxValInLine = double.MinValue;
-                            double minValInLine = double.MaxValue;
-
-                            for (int i = 0; i <= 10; i++)
-                            {
-                                float px = pA.X + (dx * i / 10f);
-                                float py = pA.Y + (dy * i / 10f);
-
-                                float offset = (float)(vals[i] / maxAbsVal * diagHeightLimit);
-                                if (diagType.StartsWith("d")) offset = -offset;
-
-                                poly.Add(new PointF(px + nx * offset, py + ny * offset));
-
-                                if (vals[i] > maxValInLine) { maxValInLine = vals[i]; maxIdx = i; }
-                                if (vals[i] < minValInLine) { minValInLine = vals[i]; minIdx = i; }
-                            }
-                            poly.Add(pB);
-
-                            Color fillColor = Color.FromArgb(100, 100, 100, 200);
-                            if (diagType.StartsWith("M")) fillColor = Color.FromArgb(100, 200, 100, 100);
-                            else if (diagType.StartsWith("V")) fillColor = Color.FromArgb(100, 100, 200, 100);
-                            else if (diagType.StartsWith("d")) fillColor = Color.FromArgb(100, 200, 200, 100);
-
-                            using (var b = new SolidBrush(fillColor)) g.FillPolygon(b, poly.ToArray());
-                            using (var p = new Pen(Color.Gray, 1f)) g.DrawPolygon(p, poly.ToArray());
-
-                            Action<int> drawTextAt = (idx) => {
-                                string txt = vals[idx].ToString("0.###");
-                                var tSz = g.MeasureString(txt, this.Font);
-
-                                float px = pA.X + (dx * idx / 10f);
-                                float py = pA.Y + (dy * idx / 10f);
-                                float offset = (float)(vals[idx] / maxAbsVal * diagHeightLimit);
-                                if (diagType.StartsWith("d")) offset = -offset;
-
-                                var pt = new PointF(px + nx * offset, py + ny * offset);
-                                var basePt = new PointF(px, py);
-
-                                using (var dashPen = new Pen(Color.Gray, 1.5f))
-                                {
-                                    dashPen.DashStyle = System.Drawing.Drawing2D.DashStyle.Dash;
-                                    g.DrawLine(dashPen, basePt, pt);
-                                }
-
-                                float pushDir = offset >= 0 ? 1f : -1f;
-                                float drawX = pt.X + nx * pushDir * 12f - tSz.Width / 2f;
-                                float drawY = pt.Y + ny * pushDir * 12f - tSz.Height / 2f;
-
-                                using (var textBgBrush = new SolidBrush(Color.FromArgb(180, Color.White)))
-                                {
-                                    g.FillRectangle(textBgBrush, drawX - 2, drawY - 1, tSz.Width + 4, tSz.Height + 2);
-                                }
-
-                                g.DrawString(txt, this.Font, Brushes.Black, drawX, drawY);
-                            };
-
-                            drawTextAt(0);
-                            drawTextAt(10);
-
-                            if (maxIdx != 0 && maxIdx != 10 && Math.Abs(maxValInLine) > 1e-4) drawTextAt(maxIdx);
-                            if (minIdx != 0 && minIdx != 10 && minIdx != maxIdx && Math.Abs(minValInLine) > 1e-4) drawTextAt(minIdx);
+                        if (dist < 12f && dist < minDist)
+                        {
+                            minDist = dist;
+                            closestLineId = ln.Id;
+                            closestT = t;
                         }
                     }
 
-                    bool isSelected = (cmbLine.SelectedIndex >= 0 && lines[cmbLine.SelectedIndex].Id == ln.Id);
-                    Color lineCol = isSelected ? Color.Red : Color.Black;
-                    float lineW = isSelected ? 3f : 2f;
-                    using (var p = new Pen(lineCol, lineW)) g.DrawLine(p, pA, pB);
+                    if (closestLineId != -1 && processedData.ContainsKey(closestLineId))
+                    {
+                        var cache = processedData[closestLineId];
+                        int segments = AnalysisResultCache.Current != null ? AnalysisResultCache.Current.Segments : 20;
+                        int idx = (int)Math.Round(closestT * segments);
+                        if (idx < 0) idx = 0;
+                        if (idx > segments) idx = segments;
+
+                        string fUnit = FemSolver.IsImperial ? "kip" : "kN";
+                        string mUnit = FemSolver.IsImperial ? "kip-ft" : "kNm";
+
+                        newHoverText = $"Çizgi L{closestLineId} (x = {cache.X[idx]:0.##} m)";
+                        if (forceType == 0) newHoverText += $"\nN: {cache.N[idx]:0.###} {fUnit}";
+                        else if (forceType == 1) newHoverText += $"\nVx: {cache.Vx[idx]:0.###} {fUnit}";
+                        else if (forceType == 2) newHoverText += $"\nVy: {cache.Vy[idx]:0.###} {fUnit}";
+                        else if (forceType == 3) newHoverText += $"\nMx: {cache.Mx[idx]:0.###} {mUnit}";
+                        else if (forceType == 4) newHoverText += $"\nMy: {cache.My[idx]:0.###} {mUnit}";
+                    }
                 }
+            }
+
+            if (hoverText != newHoverText)
+            {
+                hoverText = newHoverText;
+                isHovering = !string.IsNullOrEmpty(hoverText);
+                canvas.Invalidate();
+            }
+            else if (isHovering) canvas.Invalidate();
+        }
+
+        private void ZoomExtent()
+        {
+            if (nodes.Count == 0) return;
+            var w = canvas.ClientSize.Width;
+            var h = canvas.ClientSize.Height;
+            float margin = 80f;
+            float minX = nodes.Values.Min(v => v.X); float maxX = nodes.Values.Max(v => v.X);
+            float minY = nodes.Values.Min(v => v.Y); float maxY = nodes.Values.Max(v => v.Y);
+            if (Math.Abs(maxX - minX) < 1e-6f) { minX -= 1; maxX += 1; }
+            if (Math.Abs(maxY - minY) < 1e-6f) { minY -= 1; maxY += 1; }
+            float sx = (w - 2 * margin) / (maxX - minX);
+            float sy = (h - 2 * margin) / (maxY - minY);
+            zoom = Math.Max(0.01f, Math.Min(sx, sy));
+            float cx = (minX + maxX) / 2f;
+            float cy = (minY + maxY) / 2f;
+            pan = new PointF(w / 2f - cx * zoom, h / 2f + cy * zoom);
+        }
+
+        private void Canvas_Paint(object sender, PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            if (nodes.Count == 0 || lines.Count == 0 || processedData.Count == 0) return;
+
+            int forceType = cmbForceType.SelectedIndex;
+            float userScale = (float)numScale.Value;
+            int segments = AnalysisResultCache.Current != null ? AnalysisResultCache.Current.Segments : 20;
+
+            if (forceType == 5)
+            {
+                DrawDeformationHeatMap(g, userScale, segments);
+            }
+            else
+            {
+                DrawForceDiagrams(g, userScale, forceType, segments);
 
                 foreach (var node in nodes.Values)
                 {
-                    var p = toPix(node);
-                    g.FillEllipse(Brushes.Black, p.X - 3, p.Y - 3, 6, 6);
+                    var p = WorldToPixel(node);
+                    g.FillEllipse(Brushes.Black, p.X - 4, p.Y - 4, 8, 8);
+                }
+
+                // --- Node Numaraları ---
+                if (chkShowNodeIds.Checked)
+                {
+                    foreach (var kv in nodes)
+                    {
+                        var p = WorldToPixel(kv.Value);
+                        var sz = g.MeasureString(kv.Key.ToString(), this.Font);
+                        g.DrawString(kv.Key.ToString(), this.Font, Brushes.DarkBlue, p.X - sz.Width / 2, p.Y - sz.Height / 2 - 12);
+                    }
+                }
+
+                DrawSupports(g, nodes);
+            }
+
+            DrawHoverTooltip(g);
+        }
+
+        private void DrawLineId(Graphics g, int id, PointF pA, PointF pB)
+        {
+            var mid = new PointF((pA.X + pB.X) / 2f, (pA.Y + pB.Y) / 2f);
+            var idSz = g.MeasureString(id.ToString(), this.Font);
+            using (var bg = new SolidBrush(Color.FromArgb(200, Color.White)))
+                g.FillRectangle(bg, mid.X - idSz.Width / 2f - 2f, mid.Y - idSz.Height / 2f - 1f, idSz.Width + 4f, idSz.Height + 2f);
+            g.DrawString(id.ToString(), this.Font, Brushes.Black, mid.X - idSz.Width / 2f, mid.Y - idSz.Height / 2f);
+        }
+
+        private Dictionary<int, PointF> DrawDeformationHeatMap(Graphics g, float userScale, int segments)
+        {
+            var U_combo = results[currentCombo].U;
+            double uMult = FemSolver.IsImperial ? 12.0 : 1000.0;
+            double maxDispGlobal = 1e-9;
+
+            for (int i = 0; i < U_combo.Length / 3; i++)
+            {
+                double ux = U_combo[i * 3] * uMult;
+                double uy = U_combo[i * 3 + 1] * uMult;
+                double mag = Math.Sqrt(ux * ux + uy * uy);
+                if (mag > maxDispGlobal) maxDispGlobal = mag;
+            }
+
+            foreach (var ln in lines)
+            {
+                var cache = processedData[ln.Id];
+                var pA_w = nodes[ln.A];
+                var pB_w = nodes[ln.B];
+                float dx_w = pB_w.X - pA_w.X;
+                float dy_w = pB_w.Y - pA_w.Y;
+                float L_w = (float)Math.Sqrt(dx_w * dx_w + dy_w * dy_w);
+                if (L_w < 1e-5) continue;
+
+                float nx = -dy_w / L_w;
+                float ny = dx_w / L_w;
+
+                double ux_A = U_combo[nodeMap[ln.A] * 3] * uMult;
+                double uy_A = U_combo[nodeMap[ln.A] * 3 + 1] * uMult;
+                double ux_B = U_combo[nodeMap[ln.B] * 3] * uMult;
+                double uy_B = U_combo[nodeMap[ln.B] * 3 + 1] * uMult;
+
+                for (int i = 0; i <= segments; i++)
+                {
+                    float r = (float)i / segments;
+                    double rel_D = cache.D_disp[i];
+                    double real_ux = ux_A + (ux_B - ux_A) * r + rel_D * nx;
+                    double real_uy = uy_A + (uy_B - uy_A) * r + rel_D * ny;
+                    double dispMag = Math.Sqrt(real_ux * real_ux + real_uy * real_uy);
+                    if (dispMag > maxDispGlobal) maxDispGlobal = dispMag;
                 }
             }
-            catch (Exception ex)
+
+            float maxPixels = 80f * userScale;
+            float scalePx = (float)(maxPixels / maxDispGlobal);
+            float scaleWorld = scalePx / zoom;
+
+            using (var dashedPen = new Pen(Color.LightGray, 2f) { DashStyle = System.Drawing.Drawing2D.DashStyle.Dash })
             {
-                g.DrawString($"Çizim Hatası: {ex.Message}", this.Font, Brushes.Red, 10, 10);
+                foreach (var ln in lines) g.DrawLine(dashedPen, WorldToPixel(nodes[ln.A]), WorldToPixel(nodes[ln.B]));
+            }
+            foreach (var node in nodes.Values) g.FillEllipse(Brushes.LightGray, WorldToPixel(node).X - 4, WorldToPixel(node).Y - 4, 8, 8);
+
+            var displacedNodesWorld = new Dictionary<int, PointF>();
+            var displacedNodesPx = new Dictionary<int, PointF>();
+            foreach (var kv in nodes)
+            {
+                int id = kv.Key;
+                double ux_mm = U_combo[nodeMap[id] * 3] * uMult;
+                double uy_mm = U_combo[nodeMap[id] * 3 + 1] * uMult;
+                float x_def_w = kv.Value.X + (float)(ux_mm * scaleWorld);
+                float y_def_w = kv.Value.Y + (float)(uy_mm * scaleWorld);
+                displacedNodesWorld[id] = new PointF(x_def_w, y_def_w);
+                displacedNodesPx[id] = WorldToPixel(new PointF(x_def_w, y_def_w));
+            }
+
+            foreach (var ln in lines)
+            {
+                var cache = processedData[ln.Id];
+                var pA_w = nodes[ln.A];
+                var pB_w = nodes[ln.B];
+                float dx_w = pB_w.X - pA_w.X;
+                float dy_w = pB_w.Y - pA_w.Y;
+                float L_w = (float)Math.Sqrt(dx_w * dx_w + dy_w * dy_w);
+                if (L_w < 1e-5) continue;
+
+                float nx = -dy_w / L_w;
+                float ny = dx_w / L_w;
+
+                double ux_A = U_combo[nodeMap[ln.A] * 3] * uMult;
+                double uy_A = U_combo[nodeMap[ln.A] * 3 + 1] * uMult;
+                double ux_B = U_combo[nodeMap[ln.B] * 3] * uMult;
+                double uy_B = U_combo[nodeMap[ln.B] * 3 + 1] * uMult;
+
+                PointF defA_px = displacedNodesPx[ln.A];
+                PointF defB_px = displacedNodesPx[ln.B];
+
+                for (int i = 0; i < segments; i++)
+                {
+                    float r1 = (float)i / segments;
+                    float r2 = (float)(i + 1) / segments;
+
+                    double rel_D1 = cache.D_disp[i];
+                    double rel_D2 = cache.D_disp[i + 1];
+
+                    double real_ux1 = ux_A + (ux_B - ux_A) * r1 + rel_D1 * nx;
+                    double real_uy1 = uy_A + (uy_B - uy_A) * r1 + rel_D1 * ny;
+                    double dispMag1 = Math.Sqrt(real_ux1 * real_ux1 + real_uy1 * real_uy1);
+
+                    double real_ux2 = ux_A + (ux_B - ux_A) * r2 + rel_D2 * nx;
+                    double real_uy2 = uy_A + (uy_B - uy_A) * r2 + rel_D2 * ny;
+                    double dispMag2 = Math.Sqrt(real_ux2 * real_ux2 + real_uy2 * real_uy2);
+
+                    double avgDisp = (dispMag1 + dispMag2) / 2.0;
+                    double ratio = avgDisp / maxDispGlobal;
+
+                    float shiftX1_px = (float)(rel_D1 * nx * scalePx);
+                    float shiftY1_px = -(float)(rel_D1 * ny * scalePx);
+                    float shiftX2_px = (float)(rel_D2 * nx * scalePx);
+                    float shiftY2_px = -(float)(rel_D2 * ny * scalePx);
+
+                    float x_interp1 = defA_px.X + (defB_px.X - defA_px.X) * r1;
+                    float y_interp1 = defA_px.Y + (defB_px.Y - defA_px.Y) * r1;
+                    float x_interp2 = defA_px.X + (defB_px.X - defA_px.X) * r2;
+                    float y_interp2 = defA_px.Y + (defB_px.Y - defA_px.Y) * r2;
+
+                    PointF px1 = new PointF(x_interp1 + shiftX1_px, y_interp1 + shiftY1_px);
+                    PointF px2 = new PointF(x_interp2 + shiftX2_px, y_interp2 + shiftY2_px);
+
+                    using (var pen = new Pen(GetHeatMapColor(ratio), 5f) { StartCap = System.Drawing.Drawing2D.LineCap.Round, EndCap = System.Drawing.Drawing2D.LineCap.Round })
+                    {
+                        g.DrawLine(pen, px1, px2);
+                    }
+                }
+
+                // --- Çizgi No (Çökme Diyagramı İçin) ---
+                if (chkShowLineIds.Checked)
+                {
+                    DrawLineId(g, ln.Id, defA_px, defB_px);
+                }
+            }
+
+            foreach (var kv in displacedNodesPx)
+            {
+                int id = kv.Key;
+                var p_px = kv.Value;
+                g.FillEllipse(Brushes.Red, p_px.X - 5, p_px.Y - 5, 10, 10);
+
+                double ux_mm = U_combo[nodeMap[id] * 3] * uMult;
+                double uy_mm = U_combo[nodeMap[id] * 3 + 1] * uMult;
+
+                if (Math.Abs(ux_mm) > 1e-4 || Math.Abs(uy_mm) > 1e-4)
+                {
+                    string lbl = chkShowNodeIds.Checked ? $"N{id} ({ux_mm:0.##}, {uy_mm:0.##})" : $"({ux_mm:0.##}, {uy_mm:0.##})";
+                    var tSz = g.MeasureString(lbl, this.Font);
+                    float drawX = p_px.X - tSz.Width - 10f;
+                    float drawY = p_px.Y - tSz.Height / 2f;
+
+                    using (var bgBrush = new SolidBrush(Color.FromArgb(220, Color.White)))
+                        g.FillRectangle(bgBrush, drawX - 2, drawY - 2, tSz.Width + 4, tSz.Height + 4);
+
+                    g.DrawString(lbl, this.Font, Brushes.DarkRed, drawX, drawY);
+                }
+                else if (chkShowNodeIds.Checked)
+                {
+                    string lbl = $"N{id}";
+                    var tSz = g.MeasureString(lbl, this.Font);
+                    g.DrawString(lbl, this.Font, Brushes.DarkRed, p_px.X - tSz.Width - 10f, p_px.Y - tSz.Height / 2f);
+                }
+            }
+
+            DrawHeatMapLegend(g, maxDispGlobal);
+            DrawSupports(g, displacedNodesWorld);
+            return displacedNodesWorld;
+        }
+
+        private Color GetHeatMapColor(double ratio)
+        {
+            ratio = Math.Max(0, Math.Min(1, ratio));
+            int r = 0, g = 0, b = 0;
+            if (ratio < 0.25) { r = 0; g = (int)(255 * (ratio / 0.25)); b = 255; }
+            else if (ratio < 0.5) { r = 0; g = 255; b = (int)(255 * (1 - (ratio - 0.25) / 0.25)); }
+            else if (ratio < 0.75) { r = (int)(255 * ((ratio - 0.5) / 0.25)); g = 255; b = 0; }
+            else { r = 255; g = (int)(255 * (1 - (ratio - 0.75) / 0.25)); b = 0; }
+            return Color.FromArgb(255, r, g, b);
+        }
+
+        private void DrawHeatMapLegend(Graphics g, double maxDispGlobal)
+        {
+            int x = 20, y = 100, width = 20, height = 200;
+            for (int i = 0; i < height; i++)
+            {
+                double ratio = 1.0 - (double)i / height;
+                using (var pen = new Pen(GetHeatMapColor(ratio))) g.DrawLine(pen, x, y + i, x + width, y + i);
+            }
+            g.DrawRectangle(Pens.Black, x, y, width, height);
+            string unit = FemSolver.IsImperial ? "in" : "mm";
+            g.DrawString($"{maxDispGlobal:0.###} {unit}", this.Font, Brushes.Black, x + width + 5, y - 5);
+            g.DrawString($"{(maxDispGlobal / 2.0):0.###} {unit}", this.Font, Brushes.Black, x + width + 5, y + height / 2 - 5);
+            g.DrawString($"0 {unit}", this.Font, Brushes.Black, x + width + 5, y + height - 10);
+            g.DrawString("GLOBAL ÇÖKME SKALASI", new Font(this.Font, FontStyle.Bold), Brushes.Black, x, y - 25);
+        }
+
+        private void DrawForceDiagrams(Graphics g, float userScale, int forceType, int segments)
+        {
+            double maxVal = 1e-6;
+            foreach (var ln in lines)
+            {
+                var data = processedData[ln.Id];
+                double[] targetData = forceType == 0 ? data.N : (forceType == 1 ? data.Vx : (forceType == 2 ? data.Vy : (forceType == 3 ? data.Mx : data.My)));
+                foreach (var val in targetData) if (Math.Abs(val) > maxVal) maxVal = Math.Abs(val);
+            }
+            float maxDiagHeight = 70f;
+            float dirMult = (forceType == 3 || forceType == 4) ? 1f : -1f;
+
+            foreach (var ln in lines)
+            {
+                var pA = WorldToPixel(nodes[ln.A]);
+                var pB = WorldToPixel(nodes[ln.B]);
+                float dx = pB.X - pA.X;
+                float dy = pB.Y - pA.Y;
+                float L_px = (float)Math.Sqrt(dx * dx + dy * dy);
+                if (L_px < 1e-3) continue;
+                float nx = -dy / L_px;
+                float ny = dx / L_px;
+
+                var cache = processedData[ln.Id];
+                double[] targetData = forceType == 0 ? cache.N : (forceType == 1 ? cache.Vx : (forceType == 2 ? cache.Vy : (forceType == 3 ? cache.Mx : cache.My)));
+
+                double maxInLine = double.MinValue;
+                double minInLine = double.MaxValue;
+                int maxIdx = 0, minIdx = 0;
+
+                for (int i = 0; i < segments; i++)
+                {
+                    float px1 = pA.X + dx * i / segments;
+                    float py1 = pA.Y + dy * i / segments;
+                    float px2 = pA.X + dx * (i + 1) / segments;
+                    float py2 = pA.Y + dy * (i + 1) / segments;
+
+                    float off1 = (float)(dirMult * targetData[i] / maxVal) * maxDiagHeight * userScale;
+                    float off2 = (float)(dirMult * targetData[i + 1] / maxVal) * maxDiagHeight * userScale;
+
+                    PointF[] poly = new PointF[] { new PointF(px1, py1), new PointF(px1 + nx * off1, py1 + ny * off1), new PointF(px2 + nx * off2, py2 + ny * off2), new PointF(px2, py2) };
+                    double avgVal = (targetData[i] + targetData[i + 1]) / 2.0;
+                    Color fillColor = avgVal >= 0 ? Color.FromArgb(120, 100, 150, 255) : Color.FromArgb(120, 255, 100, 100);
+                    g.FillPolygon(new SolidBrush(fillColor), poly);
+                    g.DrawPolygon(Pens.SlateGray, poly);
+                }
+
+                g.DrawLine(new Pen(Color.Black, 2f), pA, pB);
+
+                // --- Çizgi No (Diyagramlarda) ---
+                if (chkShowLineIds.Checked)
+                {
+                    DrawLineId(g, ln.Id, pA, pB);
+                }
+
+                // --- Min/Max Noktaları (Diyagramlarda) ---
+                if (chkShowMinMax.Checked && Math.Abs(maxVal) > 1e-6)
+                {
+                    for (int i = 0; i <= segments; i++)
+                    {
+                        if (targetData[i] > maxInLine) { maxInLine = targetData[i]; maxIdx = i; }
+                        if (targetData[i] < minInLine) { minInLine = targetData[i]; minIdx = i; }
+                    }
+
+                    if (maxInLine > 1e-4) DrawMinMaxText(g, maxIdx, maxInLine, pA, dx, dy, segments, nx, ny, dirMult, maxVal, maxDiagHeight, userScale);
+                    if (minInLine < -1e-4) DrawMinMaxText(g, minIdx, minInLine, pA, dx, dy, segments, nx, ny, dirMult, maxVal, maxDiagHeight, userScale);
+                }
+            }
+        }
+
+        private void DrawMinMaxText(Graphics g, int idx, double val, PointF pA, float dx, float dy, int segments, float nx, float ny, float dirMult, double maxVal, float maxDiagHeight, float userScale)
+        {
+            float px = pA.X + dx * idx / segments;
+            float py = pA.Y + dy * idx / segments;
+            float off = (float)(dirMult * val / maxVal) * maxDiagHeight * userScale;
+            PointF pt = new PointF(px + nx * off, py + ny * off);
+
+            string txt = val.ToString("0.###");
+            var tSz = g.MeasureString(txt, this.Font);
+            float pushDir = off >= 0 ? 1f : -1f;
+
+            float drawX = pt.X + nx * pushDir * 12f - tSz.Width / 2f;
+            float drawY = pt.Y + ny * pushDir * 12f - tSz.Height / 2f;
+
+            using (var textBgBrush = new SolidBrush(Color.FromArgb(180, Color.White)))
+                g.FillRectangle(textBgBrush, drawX - 2, drawY - 1, tSz.Width + 4, tSz.Height + 2);
+
+            g.DrawString(txt, this.Font, Brushes.Black, drawX, drawY);
+
+            using (var dashPen = new Pen(Color.Gray, 1.5f) { DashStyle = System.Drawing.Drawing2D.DashStyle.Dash })
+                g.DrawLine(dashPen, new PointF(px, py), pt);
+        }
+
+        private void DrawSupports(Graphics g, Dictionary<int, PointF> targetNodes)
+        {
+            if (AnalysisResultCache.Current != null && AnalysisResultCache.Current.Supports != null)
+            {
+                foreach (var kv in AnalysisResultCache.Current.Supports)
+                {
+                    if (targetNodes.TryGetValue(kv.Key, out PointF nodePt))
+                    {
+                        var p = WorldToPixel(nodePt);
+                        float apexY = p.Y + 6f; float triH = 12f; float halfBase = 10f;
+                        SupportCondition st = kv.Value;
+
+                        // Yeni Bool mantığı ile mesnet tiplerini belirliyoruz
+                        bool isFixed = st.Tx && st.Ty && st.Rz;
+                        bool isPin = st.Tx && st.Ty && !st.Rz;
+                        bool isRollerY = !st.Tx && st.Ty && !st.Rz;
+                        bool isRollerX = st.Tx && !st.Ty && !st.Rz;
+
+                        // RollerY, Pin veya Fixed için standart dikey üçgen
+                        if (isFixed || isPin || isRollerY)
+                        {
+                            var pts = new PointF[] { new PointF(p.X, apexY), new PointF(p.X + halfBase, apexY + triH), new PointF(p.X - halfBase, apexY + triH) };
+                            using (var brushSup = new SolidBrush(Color.Gray)) g.FillPolygon(brushSup, pts);
+                            using (var penSup = new Pen(Color.Black, 1f)) g.DrawPolygon(penSup, pts);
+
+                            if (isRollerY)
+                            {
+                                using (var penLine = new Pen(Color.Black, 3f)) g.DrawLine(penLine, p.X - halfBase - 6f, apexY + triH + 3f, p.X + halfBase + 6f, apexY + triH + 3f);
+                            }
+                            else if (isFixed)
+                            {
+                                using (var penLine = new Pen(Color.Black, 4f)) g.DrawLine(penLine, p.X - halfBase - 4f, apexY + triH + 2f, p.X + halfBase + 4f, apexY + triH + 2f);
+                            }
+                        }
+                        // RollerX için yatay üçgen
+                        else if (isRollerX)
+                        {
+                            float apexX = p.X - 6f; float triW = 12f; float halfBaseX = 10f;
+                            var ptsX = new PointF[] { new PointF(apexX, p.Y), new PointF(apexX - triW, p.Y + halfBaseX), new PointF(apexX - triW, p.Y - halfBaseX) };
+                            using (var brushSupX = new SolidBrush(Color.Gray)) g.FillPolygon(brushSupX, ptsX);
+                            using (var penSupX = new Pen(Color.Black, 1f)) g.DrawPolygon(penSupX, ptsX);
+                            using (var penLine = new Pen(Color.Black, 3f)) g.DrawLine(penLine, apexX - triW - 3f, p.Y - halfBaseX - 6f, apexX - triW - 3f, p.Y + halfBaseX + 6f);
+                        }
+                        // Eğer özel, standart dışı bir seçim yapıldıysa (sadece dönme tutulu vb.) genel bir işaret koy
+                        else if (st.Tx || st.Ty || st.Rz)
+                        {
+                            using (var brushSup = new SolidBrush(Color.Purple)) g.FillRectangle(brushSup, p.X - 6, p.Y + 4, 12, 12);
+                            using (var penSup = new Pen(Color.Black, 1f)) g.DrawRectangle(penSup, p.X - 6, p.Y + 4, 12, 12);
+                        }
+                    }
+                }
+            }
+        }
+
+        private void DrawHoverTooltip(Graphics g)
+        {
+            if (isHovering && !string.IsNullOrEmpty(hoverText))
+            {
+                var tSz = g.MeasureString(hoverText, this.Font);
+                float drawX = currentMouseLoc.X + 15f;
+                float drawY = currentMouseLoc.Y - 10f - tSz.Height;
+                if (drawX + tSz.Width + 10 > canvas.Width) drawX = currentMouseLoc.X - 10f - tSz.Width;
+                if (drawY < 0) drawY = currentMouseLoc.Y + 15f;
+
+                using (var bgBrush = new SolidBrush(Color.FromArgb(230, 255, 255, 200)))
+                {
+                    g.FillRectangle(bgBrush, drawX, drawY, tSz.Width + 6, tSz.Height + 6);
+                    g.DrawRectangle(Pens.Black, drawX, drawY, tSz.Width + 6, tSz.Height + 6);
+                }
+                using (Font boldFont = new Font(this.Font, FontStyle.Bold))
+                {
+                    g.DrawString(hoverText, boldFont, Brushes.Black, drawX + 3, drawY + 3);
+                }
             }
         }
     }

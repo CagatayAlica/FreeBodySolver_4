@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -8,66 +9,209 @@ namespace FreeBodySolver.Core
 {
     public static class SectionDatabase
     {
-        private static string filePath = "section_library.dat";
+        private static readonly string filePath = "sections.csv";
 
-        // Kayıtlı profilleri dosyadan okur
+        public static string SectionCreatorFolder => Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Sections");
+
+        private static readonly List<string> ExternalFiles = new List<string>();
+
         public static List<SectionProfile> LoadProfiles()
+        {
+            var list = LoadCsv();
+            foreach (var p in LoadSectionCreatorProfiles().Concat(LoadSectionCreatorProfiles(ExternalFiles.ToList())))
+            {
+                list.RemoveAll(x => x.Name.Equals(p.Name, StringComparison.OrdinalIgnoreCase));
+                list.Add(p);
+            }
+            return list;
+        }
+
+        public static List<string> GetDatabaseFiles()
+        {
+            var result = new List<string>();
+            try
+            {
+                if (Directory.Exists(SectionCreatorFolder))
+                    result.AddRange(Directory.GetFiles(SectionCreatorFolder, "*.json").OrderBy(f => f));
+            }
+            catch (Exception) { }
+            return result;
+        }
+
+        public static List<SectionProfile> LoadProfilesFromFile(string dbFile)
+        {
+            if (!ExternalFiles.Contains(dbFile, StringComparer.OrdinalIgnoreCase) && !dbFile.StartsWith(SectionCreatorFolder, StringComparison.OrdinalIgnoreCase)) ExternalFiles.Add(dbFile);
+            return LoadSectionCreatorProfiles(new[] { dbFile });
+        }
+
+        private static List<SectionProfile> LoadSectionCreatorProfiles(IEnumerable<string> files = null)
+        {
+            var list = new List<SectionProfile>();
+            try
+            {
+                if (files == null)
+                {
+                    if (!Directory.Exists(SectionCreatorFolder)) return list;
+                    files = Directory.GetFiles(SectionCreatorFolder, "*.json");
+                }
+                foreach (var file in files)
+                {
+                    var store = SectionCreator.Core.Storage.SectionStore.Load(file);
+                    foreach (var r in store.Records)
+                    {
+                        if (r == null || string.IsNullOrWhiteSpace(r.Name) || r.Gross == null || r.Gross.Area <= 0) continue;
+                        var fsa = r.FsaSummary;
+                        var axial = fsa?.AxialCompression0;
+                        var bendY = fsa?.Bending0;
+                        var bendZ = PickLower(fsa?.Bending90, fsa?.Bending270);
+                        bool hasFsa = axial != null && bendY != null && bendZ != null;
+                        list.Add(new SectionProfile
+                        {
+                            HasFsa = hasFsa,
+                            P_crl_Len = LocalLen(axial), P_crd_Len = DistLen(axial),
+                            MY_crl_Len = LocalLen(bendY), MY_crd_Len = DistLen(bendY),
+                            MZ_crl_Len = LocalLen(bendZ), MZ_crd_Len = DistLen(bendZ),
+                            M90_crl = LocalFactor(fsa?.Bending90), M90_crd = DistFactor(fsa?.Bending90),
+                            M90_crl_Len = LocalLen(fsa?.Bending90), M90_crd_Len = DistLen(fsa?.Bending90),
+                            M270_crl = LocalFactor(fsa?.Bending270), M270_crd = DistFactor(fsa?.Bending270),
+                            M270_crl_Len = LocalLen(fsa?.Bending270), M270_crd_Len = DistLen(fsa?.Bending270),
+                            P_crl = LocalFactor(axial), P_crd = DistFactor(axial),
+                            M_Flange_crl = LocalFactor(bendY), M_Flange_crd = DistFactor(bendY),
+                            M_Web_crl = LocalFactor(bendZ), M_Web_crd = DistFactor(bendZ), // tasarım: 90/270 içinden düşük olan
+                            M_Lip_crl = LocalFactor(fsa?.Bending90), M_Lip_crd = DistFactor(fsa?.Bending90),
+                            Name = r.Name,
+                            ShapeType = r.Kind == "C" ? "Lipped C Shape" : "U Shape",
+                            A = (float)r.WebHeight,
+                            B = (float)r.FlangeWidth,
+                            C = (float)r.LipLength,
+                            R = (float)r.InnerRadius,
+                            t = (float)r.Thickness,
+                            IsDoubleProfile = r.DoubleSection,
+                            MirrorOffset = (float)r.Gap,
+                            GrossArea = r.Gross.Area,
+                            GrossIx = r.Gross.Ix,
+                            GrossIy = r.Gross.Iy,
+                            GrossJ = r.Gross.J,
+                            GrossSx = r.Gross.Sx,
+                            GrossSy = r.Gross.Sy,
+                            GrossCw = r.Gross.Cw,
+                            GrossXo = r.Gross.Xo,
+                            GrossYo = r.Gross.Yo,
+                            GrossRo = r.Gross.Ro,
+                            MaterialName = r.Material?.Name,
+                            MaterialE = r.Material?.ElasticModulus ?? 0,
+                            MaterialG = r.Material?.G ?? 0,
+                            MaterialDensity = r.Material?.Density ?? 0
+                        });
+                    }
+                }
+            }
+            catch (Exception) { }
+            return list;
+        }
+
+        private static SectionCreator.Core.Fsa.FsaModeSummary PickLower(SectionCreator.Core.Fsa.FsaModeSummary a, SectionCreator.Core.Fsa.FsaModeSummary b)
+        {
+            if (a == null) return b;
+            if (b == null) return a;
+            return Math.Min(a.MinimumLoadFactor, a.MinimumLoadFactor2) <= Math.Min(b.MinimumLoadFactor, b.MinimumLoadFactor2) ? a : b;
+        }
+
+        // Kısa yarım dalga boylu minimum yerel, uzun olan çarpık (distortional) burkulmadır.
+        private static double LocalLen(SectionCreator.Core.Fsa.FsaModeSummary m)
+        {
+            return m == null ? 0.0 : Math.Min(m.CriticalLengthMm, m.CriticalLengthMm2);
+        }
+
+        private static double DistLen(SectionCreator.Core.Fsa.FsaModeSummary m)
+        {
+            return m == null ? 0.0 : Math.Max(m.CriticalLengthMm, m.CriticalLengthMm2);
+        }
+
+        private static double LocalFactor(SectionCreator.Core.Fsa.FsaModeSummary m)
+        {
+            if (m == null) return 1.0;
+            return m.CriticalLengthMm <= m.CriticalLengthMm2 ? m.MinimumLoadFactor : m.MinimumLoadFactor2;
+        }
+
+        private static double DistFactor(SectionCreator.Core.Fsa.FsaModeSummary m)
+        {
+            if (m == null) return 1.0;
+            return m.CriticalLengthMm <= m.CriticalLengthMm2 ? m.MinimumLoadFactor2 : m.MinimumLoadFactor;
+        }
+
+        private static List<SectionProfile> LoadCsv()
         {
             var list = new List<SectionProfile>();
             if (!File.Exists(filePath)) return list;
 
-            var lines = File.ReadAllLines(filePath);
-            foreach (var line in lines)
+            try
             {
-                var p = line.Split(';');
-                if (p.Length >= 7)
+                var lines = File.ReadAllLines(filePath);
+                foreach (var l in lines)
                 {
-                    list.Add(new SectionProfile
+                    if (string.IsNullOrWhiteSpace(l)) continue;
+                    var parts = l.Split(';');
+                    if (parts.Length >= 9) // Eski formatta en az 9 parça vardı
                     {
-                        Name = p[0],
-                        ShapeType = p[1],
-                        A = float.Parse(p[2], CultureInfo.InvariantCulture),
-                        B = float.Parse(p[3], CultureInfo.InvariantCulture),
-                        C = float.Parse(p[4], CultureInfo.InvariantCulture),
-                        R = float.Parse(p[5], CultureInfo.InvariantCulture),
-                        t = float.Parse(p[6], CultureInfo.InvariantCulture)
-                    });
+                        var profile = new SectionProfile
+                        {
+                            Name = parts[0],
+                            ShapeType = parts[1],
+                            A = float.TryParse(parts[2].Replace(',', '.'), NumberStyles.Any, CultureInfo.InvariantCulture, out float a) ? a : 0f,
+                            B = float.TryParse(parts[3].Replace(',', '.'), NumberStyles.Any, CultureInfo.InvariantCulture, out float b) ? b : 0f,
+                            C = float.TryParse(parts[4].Replace(',', '.'), NumberStyles.Any, CultureInfo.InvariantCulture, out float c) ? c : 0f,
+                            R = float.TryParse(parts[5].Replace(',', '.'), NumberStyles.Any, CultureInfo.InvariantCulture, out float r) ? r : 0f,
+                            t = float.TryParse(parts[6].Replace(',', '.'), NumberStyles.Any, CultureInfo.InvariantCulture, out float t) ? t : 0f,
+                            IsDoubleProfile = bool.TryParse(parts[7], out bool isDouble) ? isDouble : false,
+                            MirrorOffset = float.TryParse(parts[8].Replace(',', '.'), NumberStyles.Any, CultureInfo.InvariantCulture, out float mo) ? mo : 0f,
+
+                            // YENİ EKLENEN CRL VE CRD PARAMETRELERİ (GÜVENLİ OKUMA)
+                            P_crl = parts.Length > 9 && double.TryParse(parts[9].Replace(',', '.'), NumberStyles.Any, CultureInfo.InvariantCulture, out double p9) ? p9 : 1.0,
+                            P_crd = parts.Length > 10 && double.TryParse(parts[10].Replace(',', '.'), NumberStyles.Any, CultureInfo.InvariantCulture, out double p10) ? p10 : 1.0,
+                            M_Flange_crl = parts.Length > 11 && double.TryParse(parts[11].Replace(',', '.'), NumberStyles.Any, CultureInfo.InvariantCulture, out double p11) ? p11 : 1.0,
+                            M_Flange_crd = parts.Length > 12 && double.TryParse(parts[12].Replace(',', '.'), NumberStyles.Any, CultureInfo.InvariantCulture, out double p12) ? p12 : 1.0,
+                            M_Web_crl = parts.Length > 13 && double.TryParse(parts[13].Replace(',', '.'), NumberStyles.Any, CultureInfo.InvariantCulture, out double p13) ? p13 : 1.0,
+                            M_Web_crd = parts.Length > 14 && double.TryParse(parts[14].Replace(',', '.'), NumberStyles.Any, CultureInfo.InvariantCulture, out double p14) ? p14 : 1.0,
+                            M_Lip_crl = parts.Length > 15 && double.TryParse(parts[15].Replace(',', '.'), NumberStyles.Any, CultureInfo.InvariantCulture, out double p15) ? p15 : 1.0,
+                            M_Lip_crd = parts.Length > 16 && double.TryParse(parts[16].Replace(',', '.'), NumberStyles.Any, CultureInfo.InvariantCulture, out double p16) ? p16 : 1.0
+                        };
+                        list.Add(profile);
+                    }
                 }
             }
-            // İsim sırasına göre alfabetik dizip döndürür
-            return list.OrderBy(x => x.Name).ToList();
+            catch (Exception)
+            {
+                // Dosya okuma sırasında beklenmedik bir hata olursa listenin o ana kadar okunabilen kısmını döndürür
+            }
+
+            return list;
         }
 
-        // Yeni profili kaydeder (Aynı isim varsa üzerine yazar)
         public static void SaveProfile(SectionProfile profile)
         {
             var list = LoadProfiles();
-            list.RemoveAll(x => x.Name.ToLower() == profile.Name.ToLower());
+            list.RemoveAll(x => x.Name.Equals(profile.Name, StringComparison.OrdinalIgnoreCase));
             list.Add(profile);
-
             WriteToFile(list);
         }
 
-        // Seçilen profili siler
         public static void DeleteProfile(string name)
         {
             var list = LoadProfiles();
-            list.RemoveAll(x => x.Name == name);
+            list.RemoveAll(x => x.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
             WriteToFile(list);
         }
 
-        private static void WriteToFile(List<SectionProfile> list)
+        private static void WriteToFile(List<SectionProfile> profiles)
         {
             using (StreamWriter sw = new StreamWriter(filePath))
             {
-                foreach (var prof in list)
+                foreach (var profile in profiles)
                 {
-                    sw.WriteLine($"{prof.Name};{prof.ShapeType};" +
-                                 $"{prof.A.ToString(CultureInfo.InvariantCulture)};" +
-                                 $"{prof.B.ToString(CultureInfo.InvariantCulture)};" +
-                                 $"{prof.C.ToString(CultureInfo.InvariantCulture)};" +
-                                 $"{prof.R.ToString(CultureInfo.InvariantCulture)};" +
-                                 $"{prof.t.ToString(CultureInfo.InvariantCulture)}");
+                    // TAMAMLANMIŞ KAYIT SATIRI
+                    string line = $"{profile.Name};{profile.ShapeType};{profile.A.ToString(CultureInfo.InvariantCulture)};{profile.B.ToString(CultureInfo.InvariantCulture)};{profile.C.ToString(CultureInfo.InvariantCulture)};{profile.R.ToString(CultureInfo.InvariantCulture)};{profile.t.ToString(CultureInfo.InvariantCulture)};{profile.IsDoubleProfile};{profile.MirrorOffset.ToString(CultureInfo.InvariantCulture)};{profile.P_crl.ToString(CultureInfo.InvariantCulture)};{profile.P_crd.ToString(CultureInfo.InvariantCulture)};{profile.M_Flange_crl.ToString(CultureInfo.InvariantCulture)};{profile.M_Flange_crd.ToString(CultureInfo.InvariantCulture)};{profile.M_Web_crl.ToString(CultureInfo.InvariantCulture)};{profile.M_Web_crd.ToString(CultureInfo.InvariantCulture)};{profile.M_Lip_crl.ToString(CultureInfo.InvariantCulture)};{profile.M_Lip_crd.ToString(CultureInfo.InvariantCulture)}";
+                    sw.WriteLine(line);
                 }
             }
         }

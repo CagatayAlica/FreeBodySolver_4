@@ -8,7 +8,7 @@ namespace FreeBodySolver.Core
     {
         public Dictionary<int, PointF> Nodes { get; set; }
         public List<Line> Lines { get; set; }
-        public Dictionary<int, SupportType> Supports { get; set; }
+        public Dictionary<int, SupportCondition> Supports { get; set; }
         public Dictionary<int, List<LoadEntry>> NodeLoads { get; set; }
         public Dictionary<int, List<LoadEntry>> LineLoads { get; set; }
         public int NextLineId { get; set; }

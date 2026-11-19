@@ -13,13 +13,13 @@ namespace FreeBodySolver.UI
         private Dictionary<string, (double[] U, double[] R)> results;
         private List<int> nodeIds;
         private Dictionary<int, int> nodeMap;
-        private Dictionary<int, SupportType> supports;
+        private Dictionary<int, SupportCondition> supports;
 
         private List<Line> lines;
         private Dictionary<int, PointF> nodes;
         private Dictionary<int, List<LoadEntry>> lineLoads;
 
-        public AnalysisResultForm(List<int> nodeIds, Dictionary<int, int> nodeMap, Dictionary<string, (double[] U, double[] R)> results, Dictionary<int, SupportType> supports, List<Line> lines, Dictionary<int, PointF> nodes, Dictionary<int, List<LoadEntry>> lineLoads)
+        public AnalysisResultForm(List<int> nodeIds, Dictionary<int, int> nodeMap, Dictionary<string, (double[] U, double[] R)> results, Dictionary<int, SupportCondition> supports, List<Line> lines, Dictionary<int, PointF> nodes, Dictionary<int, List<LoadEntry>> lineLoads)
         {
             this.Text = "Sonlu Elemanlar Analizi (FEM) Sonuçları";
             this.Size = new Size(800, 450);
@@ -84,16 +84,18 @@ namespace FreeBodySolver.UI
             foreach (var nid in nodeIds)
             {
                 int idx = nodeMap[nid];
+
+                // Dizinlerdeki çarpım (*) işaretleri eklendi
                 double ux = U[idx * 3];
                 double uy = U[idx * 3 + 1];
                 double rz = U[idx * 3 + 2];
 
-                SupportType st = SupportType.None;
-                if (supports.ContainsKey(nid)) st = supports[nid];
+                // Yeni SupportCondition mantığına geçiş yapıldı
+                SupportCondition st = supports.ContainsKey(nid) ? supports[nid] : null;
 
-                string rx = (st == SupportType.Pin || st == SupportType.Fixed || st == SupportType.RollerX) ? R[idx * 3].ToString("0.###") : "-";
-                string ry = (st == SupportType.Pin || st == SupportType.Fixed || st == SupportType.RollerY) ? R[idx * 3 + 1].ToString("0.###") : "-";
-                string rm = (st == SupportType.Fixed) ? R[idx * 3 + 2].ToString("0.###") : "-";
+                string rx = (st != null && st.Tx) ? R[idx * 3].ToString("0.###") : "-";
+                string ry = (st != null && st.Ty) ? R[idx * 3 + 1].ToString("0.###") : "-";
+                string rm = (st != null && st.Rz) ? R[idx * 3 + 2].ToString("0.###") : "-";
 
                 dgv.Rows.Add(nid.ToString(), ux.ToString("0.######"), uy.ToString("0.######"), rz.ToString("0.######"), rx, ry, rm);
             }
@@ -102,7 +104,9 @@ namespace FreeBodySolver.UI
         private void BtnInternalForces_Click(object sender, EventArgs e)
         {
             if (cmbGroups.SelectedItem == null) return;
-            using (var frm = new InternalForcesForm(lines, nodes, nodeMap, results, lineLoads, cmbGroups.SelectedItem.ToString()))
+
+            // this.supports parametresi en sona eklendi
+            using (var frm = new InternalForcesForm(lines, nodes, nodeMap, results, lineLoads, cmbGroups.SelectedItem.ToString(), this.supports))
             {
                 frm.ShowDialog(this);
             }

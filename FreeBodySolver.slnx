@@ -1,3 +1,5 @@
 <Solution>
+  <Project Path="../MaterialDefinitions/MaterialDefinitions/MaterialDefinitions.csproj" Id="8ab6fef2-3eab-46a0-bf54-8caf4810d481" />
+  <Project Path="../SectionCreator/SectionCreator/SectionCreator.csproj" Id="18a60f7e-2f89-4916-8d38-89a271a0c163" />
   <Project Path="FreeBodySolver/FreeBodySolver.csproj" Id="1209ec91-5f24-4547-88a1-b6fe592d29c2" />
 </Solution>
