@@ -74,9 +74,11 @@
     <Compile Include="Properties\AssemblyInfo.cs" />
     <Compile Include="Section\SectionGenerator.cs" />
     <Compile Include="Solver\AnalysisResultCache.cs" />
+    <Compile Include="Solver\EffectiveInertia.cs" />
     <Compile Include="Solver\FemSolver.cs" />
     <Compile Include="Solver\InternalForceCalculator.cs" />
     <Compile Include="Solver\LoadResolver.cs" />
+    <Compile Include="Solver\ModalAnalyzer.cs" />
     <Compile Include="UI\AnalysisResultForm.cs">
       <SubType>Form</SubType>
     </Compile>
@@ -93,7 +95,26 @@
     <Compile Include="UI\MaterialViewerForm.cs">
       <SubType>Form</SubType>
     </Compile>
+    <Compile Include="UI\ModalForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
     <Compile Include="UI\SectionViewerForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="UI\BucklingParametersForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="UI\BucklingParametersForm.Designer.cs">
+      <DependentUpon>BucklingParametersForm.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Core\ReportSectionPages.cs" />
+    <Compile Include="Core\ReportModelPages.cs" />
+    <Compile Include="Core\SectionImage.cs" />
+    <Compile Include="Core\PdfA1Composer.cs" />
+    <Compile Include="UI\SegmentDetailForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="UI\SolveProgressForm.cs">
       <SubType>Form</SubType>
     </Compile>
     <Compile Include="UI\SupportManagerForm.cs">
@@ -123,6 +144,9 @@
   <ItemGroup>
     <EmbeddedResource Include="NodeLineForm.resx">
       <DependentUpon>NodeLineForm.cs</DependentUpon>
+    </EmbeddedResource>
+    <EmbeddedResource Include="UI\BucklingParametersForm.resx">
+      <DependentUpon>BucklingParametersForm.cs</DependentUpon>
     </EmbeddedResource>
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />

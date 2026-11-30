@@ -29,12 +29,14 @@ namespace FreeBodySolver.Models
         public double Ky { get; set; }
         public double Kz { get; set; }
         public double Kt { get; set; }
+        public double LtBot { get; set; }
+        public double KtBot { get; set; }
         public string MaterialName { get; set; }
 
         public Line(int id, int a, int b, string sectionName, float orientation,
                     double springMA = -1, double springMB = -1,
                     double lf_crl_p = 1.0, double lf_crd_p = 1.0, double lf_crl_my = 1.0, double lf_crd_my = 1.0,
-                    double ly = 1.0, double lz = 1.0, double lt = 1.0,
+                    double ly = -1.0, double lz = -1.0, double lt = -1.0,
                     double ky = 1.0, double kz = 1.0, double kt = 1.0, string materialName = "")
         {
             Id = id; A = a; B = b; SectionName = sectionName; Orientation = orientation;
@@ -44,6 +46,7 @@ namespace FreeBodySolver.Models
             Lf_crl_Mz = 1.0; Lf_crd_Mz = 1.0; // Varsayılan zayıf eksen çarpanları
             Ly = ly; Lz = lz; Lt = lt;
             Ky = ky; Kz = kz; Kt = kt; MaterialName = materialName;
+            LtBot = lt; KtBot = kt;
         }
     }
 }

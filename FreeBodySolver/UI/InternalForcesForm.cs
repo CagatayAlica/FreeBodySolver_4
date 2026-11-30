@@ -74,6 +74,7 @@ namespace FreeBodySolver.UI
             cmbForceType.Items.Add("Eğilme Momenti (My) - Kuvvetli Eksen");
             cmbForceType.Items.Add("Eğilme Momenti (Mz) - Zayıf Eksen");
             cmbForceType.Items.Add("Çökme (Global Isı Haritası - D)");
+            cmbForceType.Items.Add("Mesnet Tepkileri");
             cmbForceType.SelectedIndex = 3;
             cmbForceType.SelectedIndexChanged += (s, e) => canvas.Invalidate();
 
@@ -136,6 +137,7 @@ namespace FreeBodySolver.UI
             dgvTable.Columns.Add("Mx", $"My ({mUnit})");
             dgvTable.Columns.Add("My", $"Mz ({mUnit})");
             dgvTable.Columns.Add("D", $"Çökme D ({dUnit})");
+            dgvTable.Columns.Add("Ieff", $"Ieff ({(FemSolver.IsImperial ? "in⁴" : "mm⁴")})");
 
             split.Panel2.Controls.Add(dgvTable);
 
@@ -202,6 +204,8 @@ namespace FreeBodySolver.UI
                 var cache = new LineDataCache { X = X, N = N, Vx = new double[X.Length], Vy = new double[X.Length], Mx = new double[X.Length], My = new double[X.Length], D_raw = D, D_disp = new double[X.Length] };
 
                 double d_A = D[0]; double d_B = D[segments]; double maxRelD = 0;
+                double lnLen = Math.Sqrt(Math.Pow(nodes[ln.B].X - nodes[ln.A].X, 2) + Math.Pow(nodes[ln.B].Y - nodes[ln.A].Y, 2));
+                string ieffText = lnLen >= 1e-6 ? (InternalForceCalculator.GetEffectiveI(ln, lnLen, out double _) * (FemSolver.IsImperial ? 20736.0 : 1e12)).ToString("0.###E+0") : "";
                 for (int i = 0; i < X.Length; i++)
                 {
                     // Oryantasyon rotasyonu uyguluyoruz (Vx->Vz ve Mx->My UI uyumu için isimleri koruyoruz)
@@ -217,7 +221,7 @@ namespace FreeBodySolver.UI
                     cache.D_disp[i] = rel_D;
                     if (Math.Abs(rel_D) > Math.Abs(maxRelD)) maxRelD = rel_D;
 
-                    dgvTable.Rows.Add(ln.Id, X[i].ToString("0.###"), cache.N[i].ToString("0.###"), cache.Vx[i].ToString("0.###"), cache.Vy[i].ToString("0.###"), cache.Mx[i].ToString("0.###"), cache.My[i].ToString("0.###"), cache.D_disp[i].ToString("0.###"));
+                    dgvTable.Rows.Add(ln.Id, X[i].ToString("0.###"), cache.N[i].ToString("0.###"), cache.Vx[i].ToString("0.###"), cache.Vy[i].ToString("0.###"), cache.Mx[i].ToString("0.###"), cache.My[i].ToString("0.###"), cache.D_disp[i].ToString("0.###"), ieffText);
                 }
 
                 cache.MaxN = cache.N.OrderByDescending(v => Math.Abs(v)).First();
@@ -262,7 +266,7 @@ namespace FreeBodySolver.UI
             string newHoverText = "";
             int forceType = cmbForceType.SelectedIndex;
 
-            if (forceType != 5 && nodes.Count > 0 && lines.Count > 0 && !string.IsNullOrEmpty(currentCombo))
+            if (forceType < 5 && nodes.Count > 0 && lines.Count > 0 && !string.IsNullOrEmpty(currentCombo))
             {
                 foreach (var kv in nodes)
                 {
@@ -369,6 +373,10 @@ namespace FreeBodySolver.UI
             {
                 DrawDeformationHeatMap(g, userScale, segments);
             }
+            else if (forceType == 6)
+            {
+                DrawReactions(g, userScale);
+            }
             else
             {
                 DrawForceDiagrams(g, userScale, forceType, segments);
@@ -394,6 +402,99 @@ namespace FreeBodySolver.UI
             }
 
             DrawHoverTooltip(g);
+        }
+
+        private void DrawReactions(Graphics g, float userScale)
+        {
+            using (var penLine = new Pen(Color.Gray, 2f))
+                foreach (var ln in lines)
+                    if (nodes.ContainsKey(ln.A) && nodes.ContainsKey(ln.B))
+                        g.DrawLine(penLine, WorldToPixel(nodes[ln.A]), WorldToPixel(nodes[ln.B]));
+            foreach (var kv in nodes)
+            {
+                var pn = WorldToPixel(kv.Value);
+                g.FillEllipse(Brushes.Black, pn.X - 4, pn.Y - 4, 8, 8);
+            }
+            DrawSupports(g, nodes);
+
+            if (chkShowLineIds.Checked)
+                foreach (var ln in lines)
+                    if (nodes.ContainsKey(ln.A) && nodes.ContainsKey(ln.B))
+                        DrawLineId(g, ln.Id, WorldToPixel(nodes[ln.A]), WorldToPixel(nodes[ln.B]));
+            if (chkShowNodeIds.Checked)
+                foreach (var kv in nodes)
+                {
+                    var pn = WorldToPixel(kv.Value);
+                    var sz = g.MeasureString(kv.Key.ToString(), this.Font);
+                    g.DrawString(kv.Key.ToString(), this.Font, Brushes.DarkBlue, pn.X - sz.Width / 2, pn.Y - sz.Height / 2 - 12);
+                }
+
+            if (string.IsNullOrEmpty(currentCombo) || !results.ContainsKey(currentCombo) || supports == null) return;
+            double[] R = results[currentCombo].R;
+            string fUnit = FemSolver.IsImperial ? "kip" : "kN";
+            string mUnit = FemSolver.IsImperial ? "kip-ft" : "kNm";
+
+            double maxF = 1e-12;
+            foreach (var kv in supports)
+            {
+                if (!nodeMap.TryGetValue(kv.Key, out int idx)) continue;
+                if (kv.Value.Tx) maxF = Math.Max(maxF, Math.Abs(R[idx * 3]));
+                if (kv.Value.Ty) maxF = Math.Max(maxF, Math.Abs(R[idx * 3 + 1]));
+            }
+            float maxLen = 70f * userScale;
+            float minLen = 12f;
+
+            using (var pen = new Pen(Color.Crimson, 2.5f) { CustomEndCap = new System.Drawing.Drawing2D.AdjustableArrowCap(4, 5) })
+            using (var brush = new SolidBrush(Color.Crimson))
+            {
+                foreach (var kv in supports)
+                {
+                    if (!nodes.TryGetValue(kv.Key, out PointF world) || !nodeMap.TryGetValue(kv.Key, out int idx)) continue;
+                    var p = WorldToPixel(world);
+                    float y = p.Y + 35f;
+
+                    if (kv.Value.Ty)
+                    {
+                        double ry = R[idx * 3 + 1];
+                        float len = Math.Max(minLen, (float)(Math.Abs(ry) / maxF * maxLen));
+                        if (Math.Abs(ry) < 1e-9) len = 0;
+                        if (len > 0)
+                        {
+                            if (ry > 0) g.DrawLine(pen, p.X, y + len, p.X, y);
+                            else g.DrawLine(pen, p.X, y, p.X, y + len);
+                        }
+                        g.DrawString($"Ry = {ry:0.###} {fUnit}", this.Font, brush, p.X + 6, y + len / 2f - 7f);
+                        y += Math.Max(len, 14f) + 20f;
+                    }
+                    if (kv.Value.Tx)
+                    {
+                        double rx = R[idx * 3];
+                        float len = Math.Max(minLen, (float)(Math.Abs(rx) / maxF * maxLen));
+                        if (Math.Abs(rx) < 1e-9) len = 0;
+                        if (len > 0)
+                        {
+                            if (rx > 0) g.DrawLine(pen, p.X - len / 2f, y, p.X + len / 2f, y);
+                            else g.DrawLine(pen, p.X + len / 2f, y, p.X - len / 2f, y);
+                        }
+                        g.DrawString($"Rx = {rx:0.###} {fUnit}", this.Font, brush, p.X - len / 2f, y + 4f);
+                        y += 28f;
+                    }
+                    if (kv.Value.Rz)
+                    {
+                        double rm = R[idx * 3 + 2];
+                        if (Math.Abs(rm) >= 1e-9)
+                        {
+                            float rad = 14f;
+                            float cy = y + rad + 2f;
+                            // Global eksende pozitif moment saat yonunun tersi (CCW); ekranda Y ters oldugundan sweep isareti tersine cevrilir
+                            float start = rm > 0 ? 200f : 340f;
+                            float sweep = rm > 0 ? -280f : 280f;
+                            g.DrawArc(pen, p.X - rad, cy - rad, 2 * rad, 2 * rad, start, sweep);
+                        }
+                        g.DrawString($"Mz = {rm:0.###} {mUnit}", this.Font, brush, p.X + 20f, y + 6f);
+                    }
+                }
+            }
         }
 
         private void DrawLineId(Graphics g, int id, PointF pA, PointF pB)

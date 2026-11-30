@@ -68,7 +68,8 @@ namespace FreeBodySolver.Solver.Core
             if (Aw <= 0 || t <= 0) return 0;
 
             double Vy = 0.6 * Aw * Fy; //[cite: 25]
-            double Vcr = (Math.PI * Math.PI * E * kv) / (12.0 * (1.0 - mu * mu) * Math.Pow(h / t, 2)); //[cite: 26]
+            double Fcr = (Math.PI * Math.PI * E * kv) / (12.0 * (1.0 - mu * mu) * Math.Pow(h / t, 2));
+            double Vcr = Fcr * Aw;
             double lambda_v = Math.Sqrt(Vy / Vcr); //[cite: 25]
 
             if (lambda_v <= 0.815) return Vy; //[cite: 24]
@@ -106,7 +107,8 @@ namespace FreeBodySolver.Solver.Core
             // --- KESME ARA DEĞERLERİ ---
             double calc_kv = 5.34;
             double calc_mu = 0.3;
-            double calc_Vcr_z = (Math.PI * Math.PI * E * calc_kv) / (12.0 * (1.0 - calc_mu * calc_mu) * Math.Pow(h_web / t, 2));
+            double calc_Fcr_z = (Math.PI * Math.PI * E * calc_kv) / (12.0 * (1.0 - calc_mu * calc_mu) * Math.Pow(h_web / t, 2));
+            double calc_Vcr_z = calc_Fcr_z * h_web * t;
             double calc_Vy_yield = 0.6 * h_web * t * m_Fy;
             double calc_lambda_v_z = Math.Sqrt(calc_Vy_yield / calc_Vcr_z);
 
@@ -150,15 +152,16 @@ namespace FreeBodySolver.Solver.Core
 
             // 3. KESME KUVVETİ YAZDIRMA
             pdfDoc.Add(new Paragraph("=== 3. KESME KUVVETİ (Vnz, Vny) HESAP ADIMLARI ===", boldFont));
-            pdfDoc.Add(new Paragraph($"Gövde (Web) Narinliği (h/t): {h_web:0.000} / {t:0.000} = {(h_web / t):0.00}", normalFont));
-            pdfDoc.Add(new Paragraph($"Gövde Kritik Kesme Kuvveti (Vcr):", normalFont));
-            pdfDoc.Add(new Paragraph($"   Vcr = (pi^2 * {E:E2} * {calc_kv:0.00}) / (12 * (1 - {calc_mu}^2) * (h/t)^2) = {calc_Vcr_z:0.000}", normalFont));
-            pdfDoc.Add(new Paragraph($"Narinlik ve Nihai Kesme Kapasitesi (Vnz):", normalFont));
-            pdfDoc.Add(new Paragraph($"   Vy_yield = 0.6 * Aw * Fy = {calc_Vy_yield:0.000}", normalFont));
-            pdfDoc.Add(new Paragraph($"   lambda_v = sqrt(Vy_yield / Vcr) = {calc_lambda_v_z:0.000}", normalFont));
-            pdfDoc.Add(new Paragraph($"   => Vnz (Gövde Kesmesi) = {Vnz:0.000}", normalFont));
-            pdfDoc.Add(new Paragraph($"Flanş Kesme Kapasitesi:", normalFont));
-            pdfDoc.Add(new Paragraph($"   => Vny (Flanş Kesmesi) = {Vny:0.000}\n", normalFont));
+            pdfDoc.Add(new Paragraph($"Gövde (Web) Narinliği (h/t): {h_web:0.000} / {t:0.000} = {(h_web / t):0.00}", normalFont) { IndentationLeft = 24f });
+            pdfDoc.Add(new Paragraph($"Gövde Kritik Kesme Kuvveti (Vcr):", normalFont) { IndentationLeft = 24f });
+            pdfDoc.Add(new Paragraph($"   Fcr = (pi^2 * {E:E2} * {calc_kv:0.00}) / (12 * (1 - {calc_mu}^2) * (h/t)^2) = {calc_Fcr_z:0.000}", normalFont) { IndentationLeft = 24f });
+            pdfDoc.Add(new Paragraph($"   Vcr = Fcr * Aw = {calc_Fcr_z:0.000} * {(h_web * t):0.000} = {calc_Vcr_z:0.000}", normalFont) { IndentationLeft = 24f });
+            pdfDoc.Add(new Paragraph($"Narinlik ve Nihai Kesme Kapasitesi (Vnz):", normalFont) { IndentationLeft = 24f });
+            pdfDoc.Add(new Paragraph($"   Vy_yield = 0.6 * Aw * Fy = {calc_Vy_yield:0.000}", normalFont) { IndentationLeft = 24f });
+            pdfDoc.Add(new Paragraph($"   lambda_v = sqrt(Vy_yield / Vcr) = {calc_lambda_v_z:0.000}", normalFont) { IndentationLeft = 24f });
+            pdfDoc.Add(new Paragraph($"   => Vnz (Gövde Kesmesi) = {Vnz:0.000}", normalFont) { IndentationLeft = 24f });
+            pdfDoc.Add(new Paragraph($"Flanş Kesme Kapasitesi:", normalFont) { IndentationLeft = 24f });
+            pdfDoc.Add(new Paragraph($"   => Vny (Flanş Kesmesi) = {Vny:0.000}\n", normalFont) { IndentationLeft = 24f });
         }
     }
 }

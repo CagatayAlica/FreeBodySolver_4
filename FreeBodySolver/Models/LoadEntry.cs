@@ -11,12 +11,14 @@ namespace FreeBodySolver.Models
         public float Value { get; set; }
         public string Group { get; set; }
         public LoadDirection Dir { get; set; }
+        public bool AddToMass { get; set; }
 
-        public LoadEntry(float v, string g, LoadDirection d)
+        public LoadEntry(float v, string g, LoadDirection d, bool addToMass = false)
         {
             Value = v;
             Group = g;
             Dir = d;
+            AddToMass = addToMass;
         }
     }
 }

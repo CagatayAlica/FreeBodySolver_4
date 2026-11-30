@@ -1,4 +1,4 @@
-namespace FreeBodySolver
+﻿namespace FreeBodySolver
 {
 	partial class NodeLineForm : System.Windows.Forms.Form
 	{
@@ -51,6 +51,9 @@ namespace FreeBodySolver
             this.chkShowMinMax = new System.Windows.Forms.CheckBox();
             this.chkShowNodeIds = new System.Windows.Forms.CheckBox();
             this.chkShowSectionInfo = new System.Windows.Forms.CheckBox();
+            this.chkShowBuckling = new System.Windows.Forms.CheckBox();
+            this.chkShowUniformLoads = new System.Windows.Forms.CheckBox();
+            this.chkShowNodalLoads = new System.Windows.Forms.CheckBox();
             this.btnZoomExtent = new System.Windows.Forms.Button();
             this.btnSolve = new System.Windows.Forms.Button();
             this.lblUnit = new System.Windows.Forms.Label();
@@ -381,9 +384,12 @@ namespace FreeBodySolver
             this.groupBox1.Controls.Add(this.chkShowMinMax);
             this.groupBox1.Controls.Add(this.chkShowNodeIds);
             this.groupBox1.Controls.Add(this.chkShowSectionInfo);
+            this.groupBox1.Controls.Add(this.chkShowBuckling);
+            this.groupBox1.Controls.Add(this.chkShowUniformLoads);
+            this.groupBox1.Controls.Add(this.chkShowNodalLoads);
             this.groupBox1.Location = new System.Drawing.Point(837, 12);
             this.groupBox1.Name = "groupBox1";
-            this.groupBox1.Size = new System.Drawing.Size(147, 180);
+            this.groupBox1.Size = new System.Drawing.Size(147, 185);
             this.groupBox1.TabIndex = 41;
             this.groupBox1.TabStop = false;
             this.groupBox1.Text = "View States";
@@ -393,7 +399,7 @@ namespace FreeBodySolver
             this.chkShowLineIds.AutoSize = true;
             this.chkShowLineIds.Checked = true;
             this.chkShowLineIds.CheckState = System.Windows.Forms.CheckState.Checked;
-            this.chkShowLineIds.Location = new System.Drawing.Point(15, 41);
+            this.chkShowLineIds.Location = new System.Drawing.Point(15, 38);
             this.chkShowLineIds.Name = "chkShowLineIds";
             this.chkShowLineIds.Size = new System.Drawing.Size(99, 17);
             this.chkShowLineIds.TabIndex = 9;
@@ -406,7 +412,7 @@ namespace FreeBodySolver
             this.chkShowDimensions.AutoSize = true;
             this.chkShowDimensions.Checked = true;
             this.chkShowDimensions.CheckState = System.Windows.Forms.CheckState.Checked;
-            this.chkShowDimensions.Location = new System.Drawing.Point(15, 110);
+            this.chkShowDimensions.Location = new System.Drawing.Point(15, 98);
             this.chkShowDimensions.Name = "chkShowDimensions";
             this.chkShowDimensions.Size = new System.Drawing.Size(95, 17);
             this.chkShowDimensions.TabIndex = 11;
@@ -419,7 +425,7 @@ namespace FreeBodySolver
             this.chkShowMinMax.AutoSize = true;
             this.chkShowMinMax.Checked = true;
             this.chkShowMinMax.CheckState = System.Windows.Forms.CheckState.Checked;
-            this.chkShowMinMax.Location = new System.Drawing.Point(15, 87);
+            this.chkShowMinMax.Location = new System.Drawing.Point(15, 78);
             this.chkShowMinMax.Name = "chkShowMinMax";
             this.chkShowMinMax.Size = new System.Drawing.Size(102, 17);
             this.chkShowMinMax.TabIndex = 10;
@@ -432,7 +438,7 @@ namespace FreeBodySolver
             this.chkShowNodeIds.AutoSize = true;
             this.chkShowNodeIds.Checked = true;
             this.chkShowNodeIds.CheckState = System.Windows.Forms.CheckState.Checked;
-            this.chkShowNodeIds.Location = new System.Drawing.Point(15, 64);
+            this.chkShowNodeIds.Location = new System.Drawing.Point(15, 58);
             this.chkShowNodeIds.Name = "chkShowNodeIds";
             this.chkShowNodeIds.Size = new System.Drawing.Size(103, 17);
             this.chkShowNodeIds.TabIndex = 8;
@@ -445,7 +451,7 @@ namespace FreeBodySolver
             this.chkShowSectionInfo.AutoSize = true;
             this.chkShowSectionInfo.Checked = true;
             this.chkShowSectionInfo.CheckState = System.Windows.Forms.CheckState.Checked;
-            this.chkShowSectionInfo.Location = new System.Drawing.Point(15, 19);
+            this.chkShowSectionInfo.Location = new System.Drawing.Point(15, 18);
             this.chkShowSectionInfo.Name = "chkShowSectionInfo";
             this.chkShowSectionInfo.Size = new System.Drawing.Size(130, 17);
             this.chkShowSectionInfo.TabIndex = 12;
@@ -453,9 +459,48 @@ namespace FreeBodySolver
             this.chkShowSectionInfo.UseVisualStyleBackColor = true;
             this.chkShowSectionInfo.CheckedChanged += new System.EventHandler(this.ChkDisplayOption_CheckedChanged);
             // 
+            // chkShowBuckling
+            // 
+            this.chkShowBuckling.AutoSize = true;
+            this.chkShowBuckling.Checked = true;
+            this.chkShowBuckling.CheckState = System.Windows.Forms.CheckState.Checked;
+            this.chkShowBuckling.Location = new System.Drawing.Point(15, 118);
+            this.chkShowBuckling.Name = "chkShowBuckling";
+            this.chkShowBuckling.Size = new System.Drawing.Size(120, 17);
+            this.chkShowBuckling.TabIndex = 13;
+            this.chkShowBuckling.Text = "Buckling Params";
+            this.chkShowBuckling.UseVisualStyleBackColor = true;
+            this.chkShowBuckling.CheckedChanged += new System.EventHandler(this.ChkDisplayOption_CheckedChanged);
+            // 
+            // chkShowUniformLoads
+            // 
+            this.chkShowUniformLoads.AutoSize = true;
+            this.chkShowUniformLoads.Checked = true;
+            this.chkShowUniformLoads.CheckState = System.Windows.Forms.CheckState.Checked;
+            this.chkShowUniformLoads.Location = new System.Drawing.Point(15, 138);
+            this.chkShowUniformLoads.Name = "chkShowUniformLoads";
+            this.chkShowUniformLoads.Size = new System.Drawing.Size(100, 17);
+            this.chkShowUniformLoads.TabIndex = 14;
+            this.chkShowUniformLoads.Text = "Uniform Loads";
+            this.chkShowUniformLoads.UseVisualStyleBackColor = true;
+            this.chkShowUniformLoads.CheckedChanged += new System.EventHandler(this.ChkDisplayOption_CheckedChanged);
+            // 
+            // chkShowNodalLoads
+            // 
+            this.chkShowNodalLoads.AutoSize = true;
+            this.chkShowNodalLoads.Checked = true;
+            this.chkShowNodalLoads.CheckState = System.Windows.Forms.CheckState.Checked;
+            this.chkShowNodalLoads.Location = new System.Drawing.Point(15, 158);
+            this.chkShowNodalLoads.Name = "chkShowNodalLoads";
+            this.chkShowNodalLoads.Size = new System.Drawing.Size(100, 17);
+            this.chkShowNodalLoads.TabIndex = 15;
+            this.chkShowNodalLoads.Text = "Nodal Loads";
+            this.chkShowNodalLoads.UseVisualStyleBackColor = true;
+            this.chkShowNodalLoads.CheckedChanged += new System.EventHandler(this.ChkDisplayOption_CheckedChanged);
+            // 
             // btnZoomExtent
             // 
-            this.btnZoomExtent.Location = new System.Drawing.Point(687, 16);
+            this.btnZoomExtent.Location = new System.Drawing.Point(627, 16);
             this.btnZoomExtent.Name = "btnZoomExtent";
             this.btnZoomExtent.Size = new System.Drawing.Size(90, 25);
             this.btnZoomExtent.TabIndex = 26;
@@ -512,7 +557,7 @@ namespace FreeBodySolver
             // 
             this.btnLoadModel.Location = new System.Drawing.Point(204, 16);
             this.btnLoadModel.Name = "btnLoadModel";
-            this.btnLoadModel.Size = new System.Drawing.Size(80, 25);
+            this.btnLoadModel.Size = new System.Drawing.Size(60, 25);
             this.btnLoadModel.TabIndex = 31;
             this.btnLoadModel.Text = "Load";
             this.btnLoadModel.UseVisualStyleBackColor = true;
@@ -522,7 +567,7 @@ namespace FreeBodySolver
             // 
             this.btnImportDxf.BackColor = System.Drawing.Color.LightYellow;
             this.btnImportDxf.Font = new System.Drawing.Font("Microsoft Sans Serif", 8.25F, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point, ((byte)(162)));
-            this.btnImportDxf.Location = new System.Drawing.Point(290, 16);
+            this.btnImportDxf.Location = new System.Drawing.Point(270, 16);
             this.btnImportDxf.Name = "btnImportDxf";
             this.btnImportDxf.Size = new System.Drawing.Size(87, 25);
             this.btnImportDxf.TabIndex = 32;
@@ -532,9 +577,9 @@ namespace FreeBodySolver
             // 
             // btnSaveModel
             // 
-            this.btnSaveModel.Location = new System.Drawing.Point(383, 16);
+            this.btnSaveModel.Location = new System.Drawing.Point(363, 16);
             this.btnSaveModel.Name = "btnSaveModel";
-            this.btnSaveModel.Size = new System.Drawing.Size(80, 25);
+            this.btnSaveModel.Size = new System.Drawing.Size(60, 25);
             this.btnSaveModel.TabIndex = 33;
             this.btnSaveModel.Text = "Save";
             this.btnSaveModel.UseVisualStyleBackColor = true;
@@ -542,9 +587,9 @@ namespace FreeBodySolver
             // 
             // btnSaveAsModel
             // 
-            this.btnSaveAsModel.Location = new System.Drawing.Point(469, 16);
+            this.btnSaveAsModel.Location = new System.Drawing.Point(429, 16);
             this.btnSaveAsModel.Name = "btnSaveAsModel";
-            this.btnSaveAsModel.Size = new System.Drawing.Size(80, 25);
+            this.btnSaveAsModel.Size = new System.Drawing.Size(60, 25);
             this.btnSaveAsModel.TabIndex = 34;
             this.btnSaveAsModel.Text = "Save As";
             this.btnSaveAsModel.UseVisualStyleBackColor = true;
@@ -553,7 +598,7 @@ namespace FreeBodySolver
             // btnUndo
             // 
             this.btnUndo.Enabled = false;
-            this.btnUndo.Location = new System.Drawing.Point(555, 16);
+            this.btnUndo.Location = new System.Drawing.Point(495, 16);
             this.btnUndo.Name = "btnUndo";
             this.btnUndo.Size = new System.Drawing.Size(60, 25);
             this.btnUndo.TabIndex = 35;
@@ -564,7 +609,7 @@ namespace FreeBodySolver
             // btnRedo
             // 
             this.btnRedo.Enabled = false;
-            this.btnRedo.Location = new System.Drawing.Point(621, 16);
+            this.btnRedo.Location = new System.Drawing.Point(561, 16);
             this.btnRedo.Name = "btnRedo";
             this.btnRedo.Size = new System.Drawing.Size(60, 25);
             this.btnRedo.TabIndex = 36;
@@ -706,6 +751,9 @@ namespace FreeBodySolver
 		private System.Windows.Forms.CheckBox chkShowLineIds;
 		private System.Windows.Forms.CheckBox chkShowMinMax;
 		private System.Windows.Forms.CheckBox chkShowDimensions;
+		private System.Windows.Forms.CheckBox chkShowBuckling;
+        private System.Windows.Forms.CheckBox chkShowUniformLoads;
+        private System.Windows.Forms.CheckBox chkShowNodalLoads;
 		private System.Windows.Forms.CheckBox chkShowSectionInfo;
         private System.Windows.Forms.Label label1;
         private System.Windows.Forms.GroupBox groupBox1;

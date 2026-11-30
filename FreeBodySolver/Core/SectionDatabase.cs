@@ -13,9 +13,68 @@ namespace FreeBodySolver.Core
 
         public static string SectionCreatorFolder => Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Sections");
 
-        private static readonly List<string> ExternalFiles = new List<string>();
+        private static readonly List<string> ExternalFiles = LoadSavedExternalFiles();
+
+        private static string ExternalListFile
+        {
+            get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "SectionCreator", "external_section_dbs.txt"); }
+        }
+
+        private static List<string> LoadSavedExternalFiles()
+        {
+            var list = new List<string>();
+            try
+            {
+                if (File.Exists(ExternalListFile))
+                    foreach (var f in File.ReadAllLines(ExternalListFile).Select(x => x.Trim()).Where(x => x.Length > 0 && File.Exists(x)))
+                        if (!list.Contains(f, StringComparer.OrdinalIgnoreCase)) list.Add(f);
+            }
+            catch (Exception) { }
+            return list;
+        }
+
+        public static void RegisterExternalFile(string dbFile)
+        {
+            if (string.IsNullOrWhiteSpace(dbFile) || ExternalFiles.Contains(dbFile, StringComparer.OrdinalIgnoreCase)) return;
+            if (dbFile.StartsWith(SectionCreatorFolder, StringComparison.OrdinalIgnoreCase)) return;
+            ExternalFiles.Add(dbFile);
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(ExternalListFile));
+                File.WriteAllLines(ExternalListFile, ExternalFiles);
+            }
+            catch (Exception) { }
+        }
+
+        private static List<SectionProfile> cachedProfiles;
+        private static string cachedSignature;
+
+        private static string BuildSignature()
+        {
+            var sb = new System.Text.StringBuilder();
+            try
+            {
+                if (File.Exists(filePath)) sb.Append(File.GetLastWriteTimeUtc(filePath).Ticks).Append('|');
+                var files = GetDatabaseFiles().Concat(ExternalFiles.ToList());
+                foreach (var f in files)
+                    sb.Append(f).Append(':').Append(File.Exists(f) ? File.GetLastWriteTimeUtc(f).Ticks : 0).Append('|');
+            }
+            catch (Exception) { }
+            return sb.ToString();
+        }
 
         public static List<SectionProfile> LoadProfiles()
+        {
+            string sig = BuildSignature();
+            if (cachedProfiles == null || sig != cachedSignature)
+            {
+                cachedProfiles = LoadProfilesUncached();
+                cachedSignature = sig;
+            }
+            return new List<SectionProfile>(cachedProfiles);
+        }
+
+        private static List<SectionProfile> LoadProfilesUncached()
         {
             var list = LoadCsv();
             foreach (var p in LoadSectionCreatorProfiles().Concat(LoadSectionCreatorProfiles(ExternalFiles.ToList())))
@@ -38,9 +97,23 @@ namespace FreeBodySolver.Core
             return result;
         }
 
+        public static SectionCreator.Core.Storage.SectionRecord FindRecord(string name)
+        {
+            try
+            {
+                foreach (var file in GetDatabaseFiles().Concat(ExternalFiles.ToList()))
+                {
+                    var rec = SectionCreator.Core.Storage.SectionStore.Load(file).Find(name);
+                    if (rec != null) return rec;
+                }
+            }
+            catch (Exception) { }
+            return null;
+        }
+
         public static List<SectionProfile> LoadProfilesFromFile(string dbFile)
         {
-            if (!ExternalFiles.Contains(dbFile, StringComparer.OrdinalIgnoreCase) && !dbFile.StartsWith(SectionCreatorFolder, StringComparison.OrdinalIgnoreCase)) ExternalFiles.Add(dbFile);
+            RegisterExternalFile(dbFile);
             return LoadSectionCreatorProfiles(new[] { dbFile });
         }
 

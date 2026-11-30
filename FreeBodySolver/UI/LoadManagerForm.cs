@@ -14,11 +14,12 @@ namespace FreeBodySolver.UI
         private ListBox lstLoads;
         private TextBox txtVal;
         private ComboBox cmbGroup, cmbDir;
+        private CheckBox chkMass;
 
         public LoadManagerForm(List<LoadEntry> existingLoads, string title)
         {
             this.Text = title; this.ClientSize = new Size(420, 320); this.StartPosition = FormStartPosition.CenterParent;
-            Loads = existingLoads == null ? new List<LoadEntry>() : existingLoads.Select(l => new LoadEntry(l.Value, l.Group, l.Dir)).ToList();
+            Loads = (existingLoads ?? new List<LoadEntry>()).Select(l => new LoadEntry(l.Value, l.Group, l.Dir, l.AddToMass)).ToList();
 
             lstLoads = new ListBox { Location = new Point(10, 10), Size = new Size(390, 120), SelectionMode = SelectionMode.MultiExtended };
             lstLoads.SelectedIndexChanged += (s, e) => {
@@ -27,6 +28,7 @@ namespace FreeBodySolver.UI
                     var ld = Loads[lstLoads.SelectedIndex];
                     txtVal.Text = ld.Value.ToString(CultureInfo.InvariantCulture);
                     cmbGroup.SelectedItem = ld.Group;
+                    chkMass.Checked = ld.AddToMass;
                     string selectedDir = "+Y";
                     switch (ld.Dir)
                     {
@@ -49,7 +51,7 @@ namespace FreeBodySolver.UI
 
             var lblGroup = new Label { Text = "Grup:", Location = new Point(10, 172), AutoSize = true };
             cmbGroup = new ComboBox { Location = new Point(100, 170), Width = 110, DropDownStyle = ComboBoxStyle.DropDownList };
-            cmbGroup.Items.AddRange(new object[] { "Dead Load", "Live Load", "WindLoadPressure", "WindLoadSuction", "Snow Load" });
+            cmbGroup.Items.AddRange(new object[] { "Dead Load", "Live Load 1", "Live Load 2", "Live Load 3", "Live Load 4", "WindLoadPressure", "WindLoadSuction", "Roof Live Load", "Snow Load" });
             cmbGroup.SelectedIndex = 0;
 
             var lblDir = new Label { Text = "Yön:", Location = new Point(10, 202), AutoSize = true };
@@ -62,12 +64,13 @@ namespace FreeBodySolver.UI
                 cmbDir.Items.AddRange(new object[] { "Lokal +X", "Lokal -X", "Lokal +Z", "Lokal -Z" });
             }
             cmbDir.SelectedIndex = 2;
+            chkMass = new CheckBox { Text = "Add To Mass", Location = new Point(230, 202), AutoSize = true };
 
             var btnAdd = new Button { Text = "Ekle", Location = new Point(230, 139), Width = 75 };
             btnAdd.Click += (s, e) => {
                 if (TryParseLoad(out float v, out string g, out LoadDirection d))
                 {
-                    Loads.Add(new LoadEntry(v, g, d));
+                    Loads.Add(new LoadEntry(v, g, d, chkMass.Checked));
                     ConsolidateLoads();
                     RefreshList();
                 }
@@ -78,7 +81,7 @@ namespace FreeBodySolver.UI
                 if (lstLoads.SelectedIndices.Count == 1 && TryParseLoad(out float v, out string g, out LoadDirection d))
                 {
                     Loads.RemoveAt(lstLoads.SelectedIndex);
-                    Loads.Add(new LoadEntry(v, g, d));
+                    Loads.Add(new LoadEntry(v, g, d, chkMass.Checked));
                     ConsolidateLoads();
                     RefreshList();
                 }
@@ -99,7 +102,7 @@ namespace FreeBodySolver.UI
             var btnOk = new Button { Text = "Tamam", Location = new Point(230, 270), Width = 75, DialogResult = DialogResult.OK };
             var btnCancel = new Button { Text = "İptal", Location = new Point(315, 270), Width = 75, DialogResult = DialogResult.Cancel };
 
-            this.Controls.AddRange(new Control[] { lstLoads, lblVal, txtVal, lblGroup, cmbGroup, lblDir, cmbDir, btnAdd, btnUpdate, btnDelete, btnOk, btnCancel });
+            this.Controls.AddRange(new Control[] { lstLoads, lblVal, txtVal, lblGroup, cmbGroup, lblDir, cmbDir, chkMass, btnAdd, btnUpdate, btnDelete, btnOk, btnCancel });
             this.AcceptButton = btnOk;
             this.CancelButton = btnCancel;
             RefreshList();
@@ -108,12 +111,13 @@ namespace FreeBodySolver.UI
         private void ConsolidateLoads()
         {
             var consolidated = new List<LoadEntry>();
-            var groups = Loads.Select(l => l.Group).Distinct().OrderBy(g => g).ToList();
+            var groups = Loads.Select(l => new { l.Group, l.AddToMass }).Distinct().OrderBy(k => k.Group).ThenBy(k => k.AddToMass).ToList();
 
-            foreach (var g in groups)
+            foreach (var gk in groups)
             {
+                string g = gk.Group; bool am = gk.AddToMass;
                 float sumX = 0, sumY = 0, sumLocX = 0, sumLocZ = 0;
-                foreach (var l in Loads.Where(x => x.Group == g))
+                foreach (var l in Loads.Where(x => x.Group == g && x.AddToMass == am))
                 {
                     if (l.Dir == LoadDirection.PlusX) sumX += l.Value;
                     else if (l.Dir == LoadDirection.MinusX) sumX -= l.Value;
@@ -125,10 +129,10 @@ namespace FreeBodySolver.UI
                     else if (l.Dir == LoadDirection.LocalMinusZ) sumLocZ -= l.Value;
                 }
 
-                if (Math.Abs(sumX) > 1e-4f) consolidated.Add(new LoadEntry(Math.Abs(sumX), g, sumX > 0 ? LoadDirection.PlusX : LoadDirection.MinusX));
-                if (Math.Abs(sumY) > 1e-4f) consolidated.Add(new LoadEntry(Math.Abs(sumY), g, sumY > 0 ? LoadDirection.PlusY : LoadDirection.MinusY));
-                if (Math.Abs(sumLocX) > 1e-4f) consolidated.Add(new LoadEntry(Math.Abs(sumLocX), g, sumLocX > 0 ? LoadDirection.LocalPlusX : LoadDirection.LocalMinusX));
-                if (Math.Abs(sumLocZ) > 1e-4f) consolidated.Add(new LoadEntry(Math.Abs(sumLocZ), g, sumLocZ > 0 ? LoadDirection.LocalPlusZ : LoadDirection.LocalMinusZ));
+                if (Math.Abs(sumX) > 1e-6) consolidated.Add(new LoadEntry(Math.Abs(sumX), g, sumX > 0 ? LoadDirection.PlusX : LoadDirection.MinusX, am));
+                if (Math.Abs(sumY) > 1e-6) consolidated.Add(new LoadEntry(Math.Abs(sumY), g, sumY > 0 ? LoadDirection.PlusY : LoadDirection.MinusY, am));
+                if (Math.Abs(sumLocX) > 1e-6) consolidated.Add(new LoadEntry(Math.Abs(sumLocX), g, sumLocX > 0 ? LoadDirection.LocalPlusX : LoadDirection.LocalMinusX, am));
+                if (Math.Abs(sumLocZ) > 1e-6) consolidated.Add(new LoadEntry(Math.Abs(sumLocZ), g, sumLocZ > 0 ? LoadDirection.LocalPlusZ : LoadDirection.LocalMinusZ, am));
             }
             Loads = consolidated;
         }
@@ -153,7 +157,7 @@ namespace FreeBodySolver.UI
                     case LoadDirection.LocalPlusZ: dirStr = "Lokal +Z"; break;
                     case LoadDirection.LocalMinusZ: dirStr = "Lokal -Z"; break;
                 }
-                lstLoads.Items.Add($"Değer: {ld.Value} | Grup: {ld.Group} | Yön: {dirStr}");
+                lstLoads.Items.Add($"Değer: {ld.Value} | Grup: {ld.Group} | Yön: {dirStr}" + (ld.AddToMass ? " | Kütle" : ""));
             }
 
             foreach (int idx in selectedIds)

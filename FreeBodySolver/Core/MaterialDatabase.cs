@@ -9,7 +9,19 @@ namespace FreeBodySolver.Core
     {
         private static string filePath = "material_library.dat";
 
+        private static List<MaterialProfile> cachedMaterials;
+        private static System.DateTime cachedStamp;
+
         public static List<MaterialProfile> LoadMaterials()
+        {
+            if (cachedMaterials != null && System.IO.File.Exists(filePath) && System.IO.File.GetLastWriteTimeUtc(filePath) == cachedStamp)
+                return new List<MaterialProfile>(cachedMaterials);
+            var res = LoadMaterialsUncached();
+            if (System.IO.File.Exists(filePath)) { cachedStamp = System.IO.File.GetLastWriteTimeUtc(filePath); cachedMaterials = res; }
+            return new List<MaterialProfile>(res);
+        }
+
+        private static List<MaterialProfile> LoadMaterialsUncached()
         {
             var list = new List<MaterialProfile>();
 

@@ -1,4 +1,4 @@
-using iTextSharp.text;
+﻿using iTextSharp.text;
 using System;
 
 namespace FreeBodySolver.Solver.Core
@@ -11,7 +11,7 @@ namespace FreeBodySolver.Solver.Core
             double E, double G, double Fy,
             double Ly, double Lz, double Lt, double Ky, double Kz, double Kt,
             double h_web, double h_flange, double t, double shearMultZ, double shearMultY,
-            double phi_c, double phi_t, double phi_b, double phi_v, bool imperial, double z0 = 0)
+            double phi_c, double phi_t, double phi_b, double phi_v, bool imperial, double z0 = 0, string compFlange = null)
         {
             string fu = imperial ? "kip" : "N";
             string mu = imperial ? "kip-ft" : "N-mm";
@@ -69,6 +69,8 @@ namespace FreeBodySolver.Solver.Core
             double FnM = FcreM >= 2.78 * Fy ? Fy : (FcreM > 0.56 * Fy ? (10.0 / 9.0) * Fy * (1.0 - 10.0 * Fy / (36.0 * FcreM)) : FcreM);
             double Mne_y = Sf_y * FnM;
             pdfDoc.Add(new Paragraph("G3. STRONG AXIS BENDING - LATERAL-TORSIONAL BUCKLING (Mne,y, Eq. F2.1-1..4)", boldFont));
+            if (compFlange != null)
+                pdfDoc.Add(new Paragraph($"Compression region: {compFlange} in compression  =>  Lt = {Lt:0.###}, Kt = {Kt:0.00} used", mathFont));
             pdfDoc.Add(new Paragraph($"sigma_ez = pi^2*E/(Kz*Lz/rz)^2 = pi^2*{E:0.###}/({Kz:0.00}*{Lz:0.###}/{rz:0.###})^2 = {sigEz:0.###}", mathFont));
             pdfDoc.Add(new Paragraph($"sigma_t = 1/(Ag*ro^2) * [G*J + pi^2*E*Cw/(Kt*Lt)^2] = 1/({Area:0.###}*{ro:0.###}^2) * [{G:0.###}*{J:0.###} + pi^2*{E:0.###}*{Cw:0.###E+0}/({Kt:0.00}*{Lt:0.###})^2] = {sigT:0.###}", mathFont));
             pdfDoc.Add(new Paragraph($"Cb = {Cb:0.00}", mathFont));
@@ -101,25 +103,27 @@ namespace FreeBodySolver.Solver.Core
             pdfDoc.Add(new Paragraph($"{no}. {title}  (Eq. G2.1-1..4)", boldFont));
             if (h <= 0 || t <= 0)
             {
-                pdfDoc.Add(new Paragraph("Invalid dimensions: Vn = 0\n", mathFont));
+                pdfDoc.Add(new Paragraph("Invalid dimensions: Vn = 0\n", mathFont) { IndentationLeft = 24f });
                 return;
             }
             double kv = 5.34, mu = 0.3;
             double Aw = h * t;
             double Vy = 0.6 * Aw * Fy;
-            double Vcr = Math.PI * Math.PI * E * kv / (12.0 * (1.0 - mu * mu) * Math.Pow(h / t, 2));
+            double Fcr = Math.PI * Math.PI * E * kv / (12.0 * (1.0 - mu * mu) * Math.Pow(h / t, 2));
+            double Vcr = Fcr * Aw;
             double lam = Math.Sqrt(Vy / Vcr);
             double Vn1 = CalculateShear(h, t, E, Fy);
-            pdfDoc.Add(new Paragraph($"h = {h:0.######},  t = {t:0.######},  h/t = {h / t:0.###},  Aw = h*t = {Aw:0.######}", mathFont));
-            pdfDoc.Add(new Paragraph($"Vy = 0.6*Aw*Fy = {Vy:0.###} {fu}", mathFont));
-            pdfDoc.Add(new Paragraph($"Vcr = pi^2*E*kv/(12*(1-mu^2)*(h/t)^2) = {Vcr:0.###} {fu}   (kv = {kv}, mu = {mu})", mathFont));
-            pdfDoc.Add(new Paragraph($"lambda_v = sqrt(Vy/Vcr) = {lam:0.####}", mathFont));
-            if (lam <= 0.815) pdfDoc.Add(new Paragraph($"lambda_v <= 0.815  =>  Vn = Vy = {Vn1:0.###} {fu}", mathFont));
-            else if (lam <= 1.227) pdfDoc.Add(new Paragraph($"0.815 < lambda_v <= 1.227  =>  Vn = 0.815*sqrt(Vcr*Vy) = {Vn1:0.###} {fu}", mathFont));
-            else pdfDoc.Add(new Paragraph($"lambda_v > 1.227  =>  Vn = Vcr = {Vn1:0.###} {fu}", mathFont));
+            pdfDoc.Add(new Paragraph($"h = {h:0.######},  t = {t:0.######},  h/t = {h / t:0.###},  Aw = h*t = {Aw:0.######}", mathFont) { IndentationLeft = 24f });
+            pdfDoc.Add(new Paragraph($"Vy = 0.6*Aw*Fy = {Vy:0.###} {fu}", mathFont) { IndentationLeft = 24f });
+            pdfDoc.Add(new Paragraph($"Fcr = pi^2*E*kv/(12*(1-mu^2)*(h/t)^2) = {Fcr:0.###}   (kv = {kv}, mu = {mu})", mathFont) { IndentationLeft = 24f });
+            pdfDoc.Add(new Paragraph($"Vcr = Fcr*Aw = {Fcr:0.###} * {Aw:0.######} = {Vcr:0.###} {fu}", mathFont) { IndentationLeft = 24f });
+            pdfDoc.Add(new Paragraph($"lambda_v = sqrt(Vy/Vcr) = {lam:0.####}", mathFont) { IndentationLeft = 24f });
+            if (lam <= 0.815) pdfDoc.Add(new Paragraph($"lambda_v <= 0.815  =>  Vn = Vy = {Vn1:0.###} {fu}", mathFont) { IndentationLeft = 24f });
+            else if (lam <= 1.227) pdfDoc.Add(new Paragraph($"0.815 < lambda_v <= 1.227  =>  Vn = 0.815*sqrt(Vcr*Vy) = {Vn1:0.###} {fu}", mathFont) { IndentationLeft = 24f });
+            else pdfDoc.Add(new Paragraph($"lambda_v > 1.227  =>  Vn = Vcr = {Vn1:0.###} {fu}", mathFont) { IndentationLeft = 24f });
             if (Math.Abs(mult - 1.0) > 1e-9)
-                pdfDoc.Add(new Paragraph($"Number of resisting webs/profiles = {mult:0}  =>  Vn,total = {mult:0} * {Vn1:0.###} = {mult * Vn1:0.###} {fu}", mathFont));
-            pdfDoc.Add(new Paragraph($"phi_v*Vn = {phi_v:0.00} * {mult * Vn1:0.###} = {phi_v * mult * Vn1:0.###} {fu}", mathFont));
+                pdfDoc.Add(new Paragraph($"Number of resisting webs/profiles = {mult:0}  =>  Vn,total = {mult:0} * {Vn1:0.###} = {mult * Vn1:0.###} {fu}", mathFont) { IndentationLeft = 24f });
+            pdfDoc.Add(new Paragraph($"phi_v*Vn = {phi_v:0.00} * {mult * Vn1:0.###} = {phi_v * mult * Vn1:0.###} {fu}", mathFont) { IndentationLeft = 24f });
             pdfDoc.Add(new Paragraph("\n"));
         }
     }

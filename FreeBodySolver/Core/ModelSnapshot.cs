@@ -13,5 +13,12 @@ namespace FreeBodySolver.Core
         public Dictionary<int, List<LoadEntry>> LineLoads { get; set; }
         public int NextLineId { get; set; }
         public bool IsImperial { get; set; }
+        public List<DimSnapshot> Dims { get; set; }
+    }
+
+    public class DimSnapshot
+    {
+        public int A, B, Kind;
+        public float X, Y;
     }
 }

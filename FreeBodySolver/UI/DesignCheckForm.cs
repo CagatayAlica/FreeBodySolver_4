@@ -19,6 +19,10 @@ namespace FreeBodySolver.UI
         private ComboBox cmbLine;
         private DataGridView gridResults;
         private PictureBox diagramCanvas;
+        public Dictionary<int, List<LoadEntry>> NodeLoads { get; set; }
+        private int paintW = -1, paintH = -1;
+        private bool panning, panMoved; private Point panStart; private bool diagSelected;
+        private float viewZoom = 1f; private PointF viewPan = PointF.Empty;
         private CheckBox chkShowNodeIds;
         private CheckBox chkShowLineIds;
 
@@ -67,12 +71,15 @@ namespace FreeBodySolver.UI
             Button btnExportPdf = new Button { Text = "Rapor Al (PDF)", Location = new Point(500, 10), Width = 120, Height = 28, BackColor = Color.OrangeRed, ForeColor = Color.White, Font = new System.Drawing.Font(this.Font, FontStyle.Bold) };
             btnExportPdf.Click += (s, e) => ExportToPdf();
             pnlTop.Controls.Add(btnExportPdf);
+            Button btnSegDetail = new Button { Text = "Segment Detail", Location = new Point(630, 10), Width = 120, Height = 28, BackColor = Color.SteelBlue, ForeColor = Color.White, Font = new System.Drawing.Font(this.Font, FontStyle.Bold) };
+            btnSegDetail.Click += (s, e) => ShowSegmentDetail();
+            pnlTop.Controls.Add(btnSegDetail);
 
             // Cizgi ve node numaralarını gösterme seçenekleri
-            chkShowNodeIds = new CheckBox { Text = "Node No Göster", Location = new Point(640, 15), AutoSize = true, Checked = true, Font = new System.Drawing.Font(this.Font, FontStyle.Bold) };
+            chkShowNodeIds = new CheckBox { Text = "Node No Göster", Location = new Point(770, 15), AutoSize = true, Checked = true, Font = new System.Drawing.Font(this.Font, FontStyle.Bold) };
             chkShowNodeIds.CheckedChanged += (s, e) => diagramCanvas.Invalidate();
 
-            chkShowLineIds = new CheckBox { Text = "Çizgi No Göster", Location = new Point(780, 15), AutoSize = true, Checked = true, Font = new System.Drawing.Font(this.Font, FontStyle.Bold) };
+            chkShowLineIds = new CheckBox { Text = "Çizgi No Göster", Location = new Point(910, 15), AutoSize = true, Checked = true, Font = new System.Drawing.Font(this.Font, FontStyle.Bold) };
             chkShowLineIds.CheckedChanged += (s, e) => diagramCanvas.Invalidate();
 
             pnlTop.Controls.Add(chkShowNodeIds);
@@ -91,6 +98,25 @@ namespace FreeBodySolver.UI
 
             diagramCanvas = new PictureBox { Dock = DockStyle.Fill, BackColor = Color.White };
             diagramCanvas.Paint += DiagramCanvas_Paint; diagramCanvas.Resize += (s, e) => diagramCanvas.Invalidate();
+            diagramCanvas.MouseEnter += (s, e) => diagramCanvas.Focus();
+            diagramCanvas.MouseWheel += (s, e) =>
+            {
+                float f = e.Delta > 0 ? 1.15f : 1f / 1.15f;
+                float nz = Math.Max(0.05f, Math.Min(viewZoom * f, 200f));
+                f = nz / viewZoom;
+                viewPan = new PointF(e.X - (e.X - viewPan.X) * f, e.Y - (e.Y - viewPan.Y) * f);
+                viewZoom = nz;
+                diagramCanvas.Invalidate();
+            };
+            diagramCanvas.MouseDown += (s, e) => { if (e.Button == MouseButtons.Left) OpenWorstSegmentAt(e.Location, false); else if (e.Button == MouseButtons.Middle || e.Button == MouseButtons.Right) { panning = true; panMoved = false; panStart = e.Location; } };
+            diagramCanvas.MouseMove += (s, e) => { if (panning) { if (Math.Abs(e.X - panStart.X) + Math.Abs(e.Y - panStart.Y) > 3) { panMoved = true; diagramCanvas.Cursor = Cursors.SizeAll; } if (panMoved) { viewPan = new PointF(viewPan.X + e.X - panStart.X, viewPan.Y + e.Y - panStart.Y); panStart = e.Location; diagramCanvas.Invalidate(); } } };
+            diagramCanvas.MouseUp += (s, e) =>
+            {
+                panning = false; diagramCanvas.Cursor = Cursors.Default;
+                if (e.Button == MouseButtons.Right && !panMoved) OpenWorstSegmentAt(e.Location, true);
+
+            };
+            diagramCanvas.DoubleClick += (s, e) => { viewZoom = 1f; viewPan = PointF.Empty; diagramCanvas.Invalidate(); };
 
             split.Panel1.Controls.Add(gridResults); split.Panel2.Controls.Add(diagramCanvas);
             this.Controls.Add(split); this.Controls.Add(pnlTop);
@@ -163,11 +189,12 @@ namespace FreeBodySolver.UI
 
                 var p1 = nodes[ln.A]; var p2 = nodes[ln.B];
                 double L_total = Math.Sqrt(Math.Pow(p2.X - p1.X, 2) + Math.Pow(p2.Y - p1.Y, 2));
-                double Ly = (ln.Ly == -1) ? L_total : ln.Ly; double Lz = (ln.Lz == -1) ? L_total : ln.Lz; double Lt = (ln.Lt == -1) ? L_total : ln.Lt;
+                double Ly = (ln.Ly == -1) ? L_total : ln.Ly; double Lz = (ln.Lz == -1) ? L_total : ln.Lz;
+                double Lt = (ln.Lt == -1) ? L_total : ln.Lt; double LtB = (ln.LtBot == -1) ? L_total : ln.LtBot;
                 double E = FemSolver.E; double G = E / (2 * (1 + 0.3));
                 if (profile.MaterialE > 0) { E = profile.MaterialE * fy_conv; G = (profile.MaterialG > 0 ? profile.MaterialG : profile.MaterialE / 2.6) * fy_conv; }
 
-                double Pne = AisiDsmDesign.CalculateCompressionGlobal(m_Area, m_Iyy, m_Izz, m_J, m_Cw, m_yo, m_xo, m_ro, Ly, Lz, Lt, ln.Ky, ln.Kz, ln.Kt, E, G, m_Fy);
+                double Pne = Math.Min(AisiDsmDesign.CalculateCompressionGlobal(m_Area, m_Iyy, m_Izz, m_J, m_Cw, m_yo, m_xo, m_ro, Ly, Lz, Lt, ln.Ky, ln.Kz, ln.Kt, E, G, m_Fy), AisiDsmDesign.CalculateCompressionGlobal(m_Area, m_Iyy, m_Izz, m_J, m_Cw, m_yo, m_xo, m_ro, Ly, Lz, LtB, ln.Ky, ln.Kz, ln.KtBot, E, G, m_Fy));
                 double Pnl = AisiDsmDesign.CalculateCompressionLocal(Pne, profile.P_crl, m_Area, m_Fy);
                 double Pnd = AisiDsmDesign.CalculateCompressionDistortional(profile.P_crd, m_Area, m_Fy);
                 double Pn = Math.Min(Pne, Math.Min(Pnl, Pnd));
@@ -178,6 +205,9 @@ namespace FreeBodySolver.UI
                 double Mnl_y = AisiDsmDesign.CalculateBendingLocal(Mne_y, profile.M_Flange_crl, m_Sf_y, m_Fy);
                 double Mnd_y = AisiDsmDesign.CalculateBendingDistortional(profile.M_Flange_crd, m_Sf_y, m_Fy);
                 double Mn_y = Math.Min(Mne_y, Math.Min(Mnl_y, Mnd_y));
+                double Mne_yB = AisiDsmDesign.CalculateBendingGlobal(m_Area, m_Izz, m_J, m_Cw, m_ro, m_Sf_y, Lz, LtB, ln.Kz, ln.KtBot, E, G, m_Fy);
+                double Mn_yB = Math.Min(Mne_yB, Math.Min(AisiDsmDesign.CalculateBendingLocal(Mne_yB, profile.M_Flange_crl, m_Sf_y, m_Fy), Mnd_y));
+                double Mn_yTop = Mn_y;
 
                 double Mne_z = m_Sf_z * m_Fy;
                 double Mn_z90 = Math.Min(Mne_z, Math.Min(AisiDsmDesign.CalculateBendingLocal(Mne_z, profile.M90_crl, m_Sf_z, m_Fy), AisiDsmDesign.CalculateBendingDistortional(profile.M90_crd, m_Sf_z, m_Fy)));
@@ -206,7 +236,7 @@ namespace FreeBodySolver.UI
                 for (int i = 0; i <= segs; i++)
                 {
                     double maxDCR = -1.0; string govCombo = "No Load"; string govFormula = "-"; string govCompPart = "-";
-                    double govN = 0, govMy = 0, govMz = 0, govVy = 0, govVz = 0, govMnz = Mn_z;
+                    double govN = 0, govMy = 0, govMz = 0, govVy = 0, govVz = 0, govMnz = Mn_z, govMny = Mn_yTop;
 
                     foreach (var comboName in validCombos)
                     {
@@ -250,29 +280,32 @@ namespace FreeBodySolver.UI
 
                         // (Aşağıdaki DCR hesaplama kodlarınız aynı kalıyor...)
                         double Mn_z_use = profile.HasFsa ? (mz_signed < 0 ? Mn_z90 : Mn_z270) : Mn_z;
+                        double Mn_y_use = my_signed < 0 ? Mn_yB : Mn_yTop;
                         if (n_req > 0)
                         {
-                            currentDCR_AxialBending = (n_req / (phi_t * Tn)) + (my_req / (phi_b * Mn_y)) + (mz_req / (phi_b * Mn_z_use));
+                            currentDCR_AxialBending = (n_req / (phi_t * Tn)) + (my_req / (phi_b * Mn_y_use)) + (mz_req / (phi_b * Mn_z_use));
                             formula = "Eq. H1.1-1";
                         }
                         else
                         {
-                            currentDCR_AxialBending = (Math.Abs(n_req) / (phi_c * Pn)) + (my_req / (phi_b * Mn_y)) + (mz_req / (phi_b * Mn_z_use));
+                            currentDCR_AxialBending = (Math.Abs(n_req) / (phi_c * Pn)) + (my_req / (phi_b * Mn_y_use)) + (mz_req / (phi_b * Mn_z_use));
                             formula = "Eq. H1.2-1";
                         }
 
                         double currentDCR_ShearZ = vz_req / (phi_v * Vnz);
                         double currentDCR_ShearY = vy_req / (phi_v * Vny);
                         double currentDCR = Math.Max(currentDCR_AxialBending, Math.Max(currentDCR_ShearZ, currentDCR_ShearY));
+                        if (Math.Max(currentDCR_ShearZ, currentDCR_ShearY) > currentDCR_AxialBending) formula = "Eq. G2.1-1 (Shear)";
                         if (double.IsNaN(currentDCR) || double.IsInfinity(currentDCR)) currentDCR = 0;
 
                         // En kritik komboda verileri kaydederken bölgeyi de kaydedin
                         if (currentDCR >= maxDCR)
                         {
                             maxDCR = currentDCR; govCombo = comboName;
-                            govN = n_req; govMy = my_req; govMz = mz_req; govFormula = formula; govMnz = Mn_z_use;
+                            govFormula = formula; govMnz = Mn_z_use; govMny = Mn_y_use;
                             govCompPart = currentCompPart;
                             govVy = vy_req; govVz = vz_req;
+                            govN = n_req; govMy = my_req; govMz = mz_req;
                         }
                     }
 
@@ -280,9 +313,10 @@ namespace FreeBodySolver.UI
                     maxDCRs[i] = maxDCR;
                     demands[i] = $"N:{govN:0.##}, My:{govMy:0.##}, Mz:{govMz:0.##}, Vy:{govVy:0.##}, Vz:{govVz:0.##}";
                     capacities[i] = govN > 0
-                        ? $"fTn:{(phi_t * Tn):0.##}, fMny:{(phi_b * Mn_y):0.##}, fMnz:{(phi_b * govMnz):0.##}, fVy:{(phi_v * Vny):0.##}, fVz:{(phi_v * Vnz):0.##}"
-                        : $"fPn:{(phi_c * Pn):0.##}, fMny:{(phi_b * Mn_y):0.##}, fMnz:{(phi_b * govMnz):0.##}, fVy:{(phi_v * Vny):0.##}, fVz:{(phi_v * Vnz):0.##}"; formulas[i] = govFormula;
+                        ? $"fTn:{(phi_t * Tn):0.##}, fMny:{(phi_b * govMny):0.##}, fMnz:{(phi_b * govMnz):0.##}, fVy:{(phi_v * Vny):0.##}, fVz:{(phi_v * Vnz):0.##}"
+                        : $"fPn:{(phi_c * Pn):0.##}, fMny:{(phi_b * govMny):0.##}, fMnz:{(phi_b * govMnz):0.##}, fVy:{(phi_v * Vny):0.##}, fVz:{(phi_v * Vnz):0.##}";
                     govCombos[i] = govCombo;
+                    formulas[i] = govFormula;
                     compParts[i] = govCompPart;
                 }
 
@@ -337,7 +371,7 @@ namespace FreeBodySolver.UI
         {
             var g = e.Graphics; g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
             var cache = AnalysisResultCache.Current; if (nodes.Count == 0 || cache == null || allLineDCRs.Count == 0) return;
-            int w = diagramCanvas.Width; int h = diagramCanvas.Height; float margin = 60f;
+            int w = paintW > 0 ? paintW : diagramCanvas.Width; int h = paintH > 0 ? paintH : diagramCanvas.Height; float margin = 60f;
             float minX = nodes.Values.Min(v => v.X); float maxX = nodes.Values.Max(v => v.X); float minY = nodes.Values.Min(v => v.Y); float maxY = nodes.Values.Max(v => v.Y);
             if (Math.Abs(maxX - minX) < 1e-6f) { minX -= 1; maxX += 1; }
             if (Math.Abs(maxY - minY) < 1e-6f) { minY -= 0.05f; maxY += 0.05f; }
@@ -345,16 +379,17 @@ namespace FreeBodySolver.UI
             float dZoom = (Math.Abs(maxY - minY) <= 0.11f) ? sx : Math.Max(0.01f, Math.Min(sx, sy));
             float cx = (minX + maxX) / 2f; float cy = (minY + maxY) / 2f; float panX = w / 2f - cx * dZoom; float panY = h / 2f + cy * dZoom;
 
-            Func<PointF, PointF> toPix = (world) => new PointF(panX + world.X * dZoom, panY - world.Y * dZoom);
+            Func<PointF, PointF> toPix = (world) => { float bx = panX + world.X * dZoom, by = panY - world.Y * dZoom; return new PointF(viewPan.X + bx * viewZoom, viewPan.Y + by * viewZoom); };
             int selectedLineId = cmbLine.SelectedIndex >= 0 ? lines[cmbLine.SelectedIndex].Id : -1;
 
             foreach (var ln in lines)
             {
                 if (!nodes.ContainsKey(ln.A) || !nodes.ContainsKey(ln.B)) continue;
                 var pA = toPix(nodes[ln.A]); var pB = toPix(nodes[ln.B]);
-                bool isSelected = (ln.Id == selectedLineId); float lineW = isSelected ? 6f : 4f;
+                bool isSelected = (ln.Id == selectedLineId && diagSelected);
+                float lineW = isSelected ? 6f : 4f;
 
-                using (var pBg = new Pen(isSelected ? Color.Black : Color.DarkGray, lineW + 2f)) g.DrawLine(pBg, pA, pB);
+                using (var pBg = new Pen(isSelected ? Color.Magenta : Color.DarkGray, isSelected ? lineW + 6f : lineW + 2f)) g.DrawLine(pBg, pA, pB);
 
                 if (allLineDCRs.ContainsKey(ln.Id))
                 {
@@ -383,6 +418,26 @@ namespace FreeBodySolver.UI
                             g.FillRectangle(bg, new RectangleF(mid.X - idSz.Width / 2f - 2f, mid.Y - idSz.Height / 2f - 1f, idSz.Width + 4f, idSz.Height + 2f));
                         }
                         g.DrawString(ln.Id.ToString(), this.Font, Brushes.Black, mid.X - idSz.Width / 2f, mid.Y - idSz.Height / 2f);
+                    }
+
+                    if (dcrs.Length > 0)
+                    {
+                        double lineMaxDcr = dcrs.Max();
+                        string dcrTxt = lineMaxDcr.ToString("0.00");
+                        float ddx = pB.X - pA.X, ddy = pB.Y - pA.Y; float dLen = (float)Math.Sqrt(ddx * ddx + ddy * ddy);
+                        if (dLen > 0)
+                        {
+                            float nnx = -ddy / dLen, nny = ddx / dLen;
+                            if (nny > 0 || (Math.Abs(nny) < 1e-4f && nnx < 0)) { nnx = -nnx; nny = -nny; }
+                            var dcrFont = this.Font;
+                            var dSz = g.MeasureString(dcrTxt, dcrFont);
+                            float off = 14f + Math.Abs(nnx) * dSz.Width / 2f + Math.Abs(nny) * dSz.Height / 2f;
+                            var dmid = new PointF((pA.X + pB.X) / 2f + nnx * off, (pA.Y + pB.Y) / 2f + nny * off);
+                            var dRect = new RectangleF(dmid.X - dSz.Width / 2f - 2f, dmid.Y - dSz.Height / 2f - 1f, dSz.Width + 4f, dSz.Height + 2f);
+                            using (var dbg = new SolidBrush(GetDCRColor(lineMaxDcr))) g.FillRectangle(dbg, dRect);
+                            g.DrawRectangle(Pens.Black, dRect.X, dRect.Y, dRect.Width, dRect.Height);
+                            g.DrawString(dcrTxt, dcrFont, Brushes.Black, dmid.X - dSz.Width / 2f, dmid.Y - dSz.Height / 2f);
+                        }
                     }
                 }
             }
@@ -605,6 +660,22 @@ namespace FreeBodySolver.UI
                     g.DrawString($"{(maxDispGlobal / 2.0):0.###} {unitD}", new System.Drawing.Font("Arial", 8f), Brushes.Black, legX + legW + 5, legY + legH / 2 - 5);
                     g.DrawString($"0 {unitD}", new System.Drawing.Font("Arial", 8f), Brushes.Black, legX + legW + 5, legY + legH - 5);
 
+                    if (profileProps.TryGetValue(criticalLine.SectionName ?? "", out var critProfile) && critProfile.GrossArea > 0)
+                    {
+                        var pcA = nodes[criticalLine.A]; var pcB = nodes[criticalLine.B];
+                        double Lcrit = Math.Sqrt(Math.Pow(pcB.X - pcA.X, 2) + Math.Pow(pcB.Y - pcA.Y, 2));
+                        EffectiveInertia.GetFactors(criticalLine, Lcrit, critProfile, MaterialDatabase.LoadMaterials(), out double fStrongC, out double fWeakC);
+                        bool impC = FemSolver.IsImperial;
+                        double iConvC = impC ? 1.0 / 416231.4256 : 1.0;
+                        string iUnit = impC ? "in^4" : "mm^4";
+                        string iTxt = $"Line {criticalLine.Id} (E: {FemSolver.E:0.###})\n" +
+                                      $"Strong: Ig = {critProfile.GrossIx * iConvC:0.###} {iUnit}\n" +
+                                      $"        Ieff = {critProfile.GrossIx * iConvC * fStrongC:0.###} {iUnit} (x{fStrongC:0.###})\n" +
+                                      $"Weak:   Ig = {critProfile.GrossIy * iConvC:0.###} {iUnit}\n" +
+                                      $"        Ieff = {critProfile.GrossIy * iConvC * fWeakC:0.###} {iUnit} (x{fWeakC:0.###})";
+                        g.DrawString(iTxt, new System.Drawing.Font("Arial", 8f), Brushes.Black, Math.Max(10, width - 270), legY + legH + 20);
+                    }
+
                     g.DrawString($"Diagram: Deflection Heat Map (D) | Combination: {comboName} | Critical Line: {criticalLine.Id} (Thick)", new System.Drawing.Font("Arial", 12, FontStyle.Bold), Brushes.DarkBlue, 10, 10); return bmp;
                 }
 
@@ -712,6 +783,281 @@ namespace FreeBodySolver.UI
             return bmp;
         }
 
+        private void OpenWorstSegmentAt(Point pt, bool open)
+        {
+            if (nodes.Count == 0 || allLineDCRs.Count == 0) return;
+            int w = diagramCanvas.Width, h = diagramCanvas.Height; float margin = 60f;
+            float minX = nodes.Values.Min(v => v.X), maxX = nodes.Values.Max(v => v.X), minY = nodes.Values.Min(v => v.Y), maxY = nodes.Values.Max(v => v.Y);
+            if (Math.Abs(maxX - minX) < 1e-6f) { minX -= 1; maxX += 1; }
+            if (Math.Abs(maxY - minY) < 1e-6f) { minY -= 0.05f; maxY += 0.05f; }
+            float sx = (w - 2 * margin) / (maxX - minX), sy = (h - 2 * margin) / (maxY - minY);
+            float dZoom = (Math.Abs(maxY - minY) <= 0.11f) ? sx : Math.Max(0.01f, Math.Min(sx, sy));
+            float cx = (minX + maxX) / 2f, cy = (minY + maxY) / 2f, panX = w / 2f - cx * dZoom, panY = h / 2f + cy * dZoom;
+            Func<PointF, PointF> toPix = (world) => new PointF(viewPan.X + (panX + world.X * dZoom) * viewZoom, viewPan.Y + (panY - world.Y * dZoom) * viewZoom);
+            int best = -1; double bestD = 10;
+            for (int i = 0; i < lines.Count; i++)
+            {
+                var ln = lines[i];
+                if (!nodes.ContainsKey(ln.A) || !nodes.ContainsKey(ln.B)) continue;
+                var a = toPix(nodes[ln.A]); var b = toPix(nodes[ln.B]);
+                double dx = b.X - a.X, dy = b.Y - a.Y, l2 = dx * dx + dy * dy;
+                double t = l2 < 1e-9 ? 0 : Math.Max(0, Math.Min(1, ((pt.X - a.X) * dx + (pt.Y - a.Y) * dy) / l2));
+                double d = Math.Sqrt(Math.Pow(pt.X - (a.X + t * dx), 2) + Math.Pow(pt.Y - (a.Y + t * dy), 2));
+                if (d < bestD) { bestD = d; best = i; }
+            }
+            if (best < 0) { diagSelected = false; diagramCanvas.Invalidate(); return; }
+            cmbLine.SelectedIndex = best;
+            diagSelected = true; diagramCanvas.Invalidate();
+            if (!open) return;
+            diagramCanvas.Update();
+            var dcrs = allLineDCRs.ContainsKey(lines[best].Id) ? allLineDCRs[lines[best].Id] : null;
+            if (dcrs == null || dcrs.Length == 0 || gridResults.Rows.Count != dcrs.Length) { diagSelected = false; diagramCanvas.Invalidate(); return; }
+            int mi = 0; for (int i = 1; i < dcrs.Length; i++) if (dcrs[i] > dcrs[mi]) mi = i;
+            gridResults.CurrentCell = gridResults.Rows[mi].Cells[0];
+            ShowSegmentDetail();
+            diagSelected = false; diagramCanvas.Invalidate();
+        }
+
+        private void ShowSegmentDetail()
+        {
+            var cache = AnalysisResultCache.Current;
+            if (cmbLine.SelectedIndex < 0 || cache == null || gridResults.CurrentRow == null) return;
+            Line ln = lines[cmbLine.SelectedIndex];
+            int idx = gridResults.CurrentRow.Index;
+            if (!allLineDCRs.ContainsKey(ln.Id) || idx < 0 || idx >= allLineDCRs[ln.Id].Length || allLineDCRs[ln.Id][idx] <= 0)
+            {
+                MessageBox.Show("No calculation available for the selected segment.", "Segment Detail", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            try
+            {
+                var ms = new MemoryStream();
+                var doc = new Document(PageSize.A4, 30, 30, 40, 40);
+                PdfWriter.GetInstance(doc, ms);
+                doc.Open();
+                var nf = FontFactory.GetFont(FontFactory.HELVETICA, 9, BaseColor.BLACK);
+                var bf = FontFactory.GetFont(FontFactory.HELVETICA_BOLD, 9, BaseColor.BLACK);
+                var mf = FontFactory.GetFont(FontFactory.COURIER, 10, BaseColor.BLUE);
+                var sf = FontFactory.GetFont(FontFactory.HELVETICA, 7, BaseColor.BLACK);
+                var yf = FontFactory.GetFont(FontFactory.SYMBOL, 10, BaseColor.BLACK);
+                WriteSegmentDetail(doc, nf, bf, mf, sf, yf, ln, idx);
+                doc.Close();
+                var sbTxt = new System.Text.StringBuilder();
+                var rd = new iTextSharp.text.pdf.PdfReader(ms.ToArray());
+                for (int pg = 1; pg <= rd.NumberOfPages; pg++) sbTxt.AppendLine(iTextSharp.text.pdf.parser.PdfTextExtractor.GetTextFromPage(rd, pg));
+                rd.Close();
+                using (var f = new SegmentDetailForm($"Segment Detail - Line {ln.Id}, Segment {idx}", sbTxt.ToString()))
+                    f.ShowDialog(this);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show("Error: " + ex.Message, "Segment Detail", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+        }
+
+        private void WriteSegmentDetail(Document pdfDoc, iTextSharp.text.Font normalFont, iTextSharp.text.Font boldFont, iTextSharp.text.Font mathFont, iTextSharp.text.Font subFont, iTextSharp.text.Font symbolFont, Line ln, int maxIdx)
+        {
+            var cache = AnalysisResultCache.Current;
+                            string govCombo = allLineCombos[ln.Id][maxIdx];
+                            var data = cache.LineResults[ln.Id][govCombo];
+
+                            double n_req = data.N[maxIdx];
+                            double m_total = data.M[maxIdx];
+                            double v_total_frame = data.V[maxIdx];
+
+                            double theta = ln.Orientation * Math.PI / 180.0;
+                            double mz_total = data.Mz != null ? data.Mz[maxIdx] : 0.0;
+                            double vy_total = data.Vy != null ? data.Vy[maxIdx] : 0.0;
+                            double my_req = Math.Abs(m_total * Math.Cos(theta) - mz_total * Math.Sin(theta));
+                            double mz_req = Math.Abs(m_total * Math.Sin(theta) + mz_total * Math.Cos(theta));
+                            double vz_req = Math.Abs(v_total_frame * Math.Cos(theta) - vy_total * Math.Sin(theta));
+                            double vy_req = Math.Abs(v_total_frame * Math.Sin(theta) + vy_total * Math.Cos(theta));
+
+                            var p1 = nodes[ln.A];
+                            var p2 = nodes[ln.B];
+                            double L_total = Math.Sqrt(Math.Pow(p2.X - p1.X, 2) + Math.Pow(p2.Y - p1.Y, 2));
+                            double currentX = L_total * maxIdx / cache.Segments;
+
+                            pdfDoc.Add(new Paragraph($"Analyzed Member (Line): ID {ln.Id} (Node {ln.A} -> Node {ln.B})", normalFont));
+                            pdfDoc.Add(new Paragraph($"Section Profile: {ln.SectionName}  |  Material: {ln.MaterialName}", normalFont));
+                            bool rptMetric = !FemSolver.IsImperial;
+                            double rF = rptMetric ? 1e3 : 1.0, rM = rptMetric ? 1e6 : 1.0, rL = rptMetric ? 1e3 : 1.0, rS = rptMetric ? 1e-3 : 1.0;
+                            pdfDoc.Add(new Paragraph($"Critical Location: {currentX * rL:0.00} {(rptMetric ? "mm" : "m")} (Segment {maxIdx})", normalFont));
+                            pdfDoc.Add(new Paragraph($"Critical Combination: {govCombo}", normalFont));
+                            pdfDoc.Add(new Paragraph($"Axial Force (N_req): {n_req * rF:0.000} {(rptMetric ? "N" : "kip")} {(n_req > 0 ? "(Tension)" : "(Compression)")}", normalFont));
+                            pdfDoc.Add(new Paragraph($"Strong Axis Moment (My_req): {my_req * rM:0.000} {(rptMetric ? "N-mm" : "kip-ft")}", normalFont));
+                            pdfDoc.Add(new Paragraph($"Weak Axis Moment (Mz_req): {mz_req * rM:0.000} {(rptMetric ? "N-mm" : "kip-ft")}", normalFont));
+                            pdfDoc.Add(new Paragraph($"Strong Axis Shear (Vz_req): {vz_req * rF:0.000} {(rptMetric ? "N" : "kip")}", normalFont));
+                            pdfDoc.Add(new Paragraph($"Weak Axis Shear (Vy_req): {vy_req * rF:0.000} {(rptMetric ? "N" : "kip")}\n", normalFont));
+                            pdfDoc.Add(new Paragraph(rptMetric ? "UNITS: Force = N | Moment = N-mm | Length = mm | Stress (E, G, Fy, Fcre, Fn) = MPa | Area = mm^2 | Ix, Iy, J = mm^4 | Cw = mm^6 | Section modulus = mm^3" : "UNITS: Force = kip | Moment = kip-ft | Length = ft | Stress (E, G, Fy, Fcre, Fn) = ksi | Area = ft^2 | Ix, Iy, J = ft^4 | Cw = ft^6 | Section modulus = ft^3", normalFont));
+
+                            var profile = profileProps[ln.SectionName];
+                            var material = MaterialDatabase.LoadMaterials().FirstOrDefault(m => m.Name == ln.MaterialName);
+
+                            SectionGenerator generator = new SectionGenerator();
+                            if (profile.ShapeType == "Lipped C Shape")
+                                generator.GenerateLippedC(profile.A, profile.B, profile.C, profile.t, profile.R, 2, 4, 4, 3);
+                            else
+                                generator.GenerateUShape(profile.A, profile.B, profile.t, profile.R, 4, 4, 3);
+
+                            double genArea = generator.Area;
+                            double genIyy = generator.Iyy;
+                            double genIzz = generator.Izz;
+                            if (profile.IsDoubleProfile) { genArea *= 2; genIyy *= 2; genIzz *= 2; }
+                            if (profile.GrossArea > 0) { genArea = profile.GrossArea; genIyy = profile.GrossIx; genIzz = profile.GrossIy; }
+
+                            double len_conv = FemSolver.IsImperial ? 0.00328084 : 0.001;
+                            double area_conv = FemSolver.IsImperial ? 1.07639e-5 : 1e-6;
+                            double inertia_conv = FemSolver.IsImperial ? 1.15822e-10 : 1e-12;
+                            double fy_conv = FemSolver.IsImperial ? 0.145038 : 1000.0;
+
+                            double m_Area = genArea * area_conv;
+                            if (m_Area <= 0) m_Area = 0.001;
+                            double m_Iyy = genIyy * inertia_conv;
+                            double m_Izz = genIzz * inertia_conv;
+                            double m_J = m_Iyy * 0.01;
+                            double m_Cw = 0.0;
+                            double m_ro = Math.Sqrt((m_Iyy + m_Izz) / m_Area);
+                            double m_xo = 0.0, m_yo = 0.0;
+                            if (profile.GrossArea > 0)
+                            {
+                                m_J = profile.GrossJ * inertia_conv; m_Cw = profile.GrossCw * Math.Pow(len_conv, 6);
+                                m_xo = profile.GrossXo * len_conv; m_yo = profile.GrossYo * len_conv;
+                                if (profile.GrossRo > 0) m_ro = profile.GrossRo * len_conv;
+                            }
+
+                            double m_Sf_y = m_Iyy / ((profile.A * len_conv) / 2.0);
+                            double m_Sf_z = m_Izz / ((profile.B * len_conv) / 2.0);
+                            if (profile.GrossSx > 0) m_Sf_y = profile.GrossSx * Math.Pow(len_conv, 3);
+                            if (profile.GrossSy > 0) m_Sf_z = profile.GrossSy * Math.Pow(len_conv, 3);
+                            double m_Fy = material.Fy * fy_conv;
+
+                            double Ly = (ln.Ly == -1) ? L_total : ln.Ly;
+                            double Lz = (ln.Lz == -1) ? L_total : ln.Lz;
+                            double Lt = (ln.Lt == -1) ? L_total : ln.Lt; double LtB = (ln.LtBot == -1) ? L_total : ln.LtBot;
+
+                            double E = FemSolver.E;
+                            double G = E / (2 * (1 + 0.3));
+                            if (profile.MaterialE > 0) { E = profile.MaterialE * fy_conv; G = (profile.MaterialG > 0 ? profile.MaterialG : profile.MaterialE / 2.6) * fy_conv; }
+
+                            double Pne = Math.Min(AisiDsmDesign.CalculateCompressionGlobal(m_Area, m_Iyy, m_Izz, m_J, m_Cw, m_yo, m_xo, m_ro, Ly, Lz, Lt, ln.Ky, ln.Kz, ln.Kt, E, G, m_Fy), AisiDsmDesign.CalculateCompressionGlobal(m_Area, m_Iyy, m_Izz, m_J, m_Cw, m_yo, m_xo, m_ro, Ly, Lz, LtB, ln.Ky, ln.Kz, ln.KtBot, E, G, m_Fy));
+                            double Pnl = AisiDsmDesign.CalculateCompressionLocal(Pne, profile.P_crl, m_Area, m_Fy);
+                            double Pnd = AisiDsmDesign.CalculateCompressionDistortional(profile.P_crd, m_Area, m_Fy);
+                            double Pn = Math.Min(Pne, Math.Min(Pnl, Pnd));
+
+                            double Tn = AisiDsmDesign.CalculateTension(m_Area, m_Fy);
+
+                            bool botComp = (m_total * Math.Cos(theta) - mz_total * Math.Sin(theta)) < 0;
+                            double Mne_y = AisiDsmDesign.CalculateBendingGlobal(m_Area, m_Izz, m_J, m_Cw, m_ro, m_Sf_y, Lz, botComp ? LtB : Lt, ln.Kz, botComp ? ln.KtBot : ln.Kt, E, G, m_Fy);
+                            double Mnl_y = AisiDsmDesign.CalculateBendingLocal(Mne_y, profile.M_Flange_crl, m_Sf_y, m_Fy);
+                            double Mnd_y = AisiDsmDesign.CalculateBendingDistortional(profile.M_Flange_crd, m_Sf_y, m_Fy);
+                            double Mn_y = Math.Min(Mne_y, Math.Min(Mnl_y, Mnd_y));
+
+                            double Mne_z = m_Sf_z * m_Fy;
+                            double Mnl_z = AisiDsmDesign.CalculateBendingLocal(Mne_z, profile.M_Web_crl, m_Sf_z, m_Fy);
+                            double Mnd_z = AisiDsmDesign.CalculateBendingDistortional(profile.M_Web_crd, m_Sf_z, m_Fy);
+                            double Mn_z = Math.Min(Mne_z, Math.Min(Mnl_z, Mnd_z));
+
+                            double h_web = profile.A * len_conv - 2 * profile.R * len_conv - 2 * profile.t * len_conv;
+                            if (h_web <= 0) h_web = profile.A * len_conv;
+                            double Vnz = AisiDsmDesign.CalculateShear(h_web, profile.t * len_conv, E, m_Fy);
+
+                            double h_flange = profile.B * len_conv - profile.R * len_conv - profile.t * len_conv;
+                            if (h_flange <= 0) h_flange = profile.B * len_conv;
+                            double Vny = AisiDsmDesign.CalculateShear(h_flange, profile.t * len_conv, E, m_Fy) * (profile.ShapeType == "Lipped C Shape" ? 2 : 1);
+
+                            if (profile.IsDoubleProfile) { Vnz *= 2; Vny *= 2; }
+
+                            double phi_c = 0.85, phi_b = 0.90, phi_t = 0.90, phi_v = 0.95;
+
+                            double cap_axial = n_req > 0 ? (phi_t * Tn) : (phi_c * Pn);
+                            double cap_moment_y = phi_b * Mn_y;
+                            double cap_moment_z = phi_b * Mn_z;
+                            if (profile.HasFsa)
+                            {
+                                double mz_sgn = m_total * Math.Sin(theta) + mz_total * Math.Cos(theta);
+                                double z90 = Math.Min(Mne_z, Math.Min(AisiDsmDesign.CalculateBendingLocal(Mne_z, profile.M90_crl, m_Sf_z, m_Fy), AisiDsmDesign.CalculateBendingDistortional(profile.M90_crd, m_Sf_z, m_Fy)));
+                                double z270 = Math.Min(Mne_z, Math.Min(AisiDsmDesign.CalculateBendingLocal(Mne_z, profile.M270_crl, m_Sf_z, m_Fy), AisiDsmDesign.CalculateBendingDistortional(profile.M270_crd, m_Sf_z, m_Fy)));
+                                cap_moment_z = phi_b * (mz_sgn < 0 ? z90 : z270);
+                            }
+
+                            AisiDsmDesign.GenerateDetailedReportToPdf(
+                                    pdfDoc, normalFont, boldFont, mathFont, subFont, symbolFont,
+                                    m_Area * rL * rL, m_Iyy * Math.Pow(rL, 4), m_Izz * Math.Pow(rL, 4), m_J * Math.Pow(rL, 4), m_Cw * Math.Pow(rL, 6), m_ro * rL, m_Sf_y * Math.Pow(rL, 3), m_Sf_z * Math.Pow(rL, 3), E * rS, G * rS, m_Fy * rS,
+                                    Ly * rL, Lz * rL, (botComp ? LtB : Lt) * rL, ln.Ky, ln.Kz, botComp ? ln.KtBot : ln.Kt,
+                                    Pne * rF, Pnl * rF, Pnd * rF, Pn * rF, Tn * rF,
+                                    Mne_y * rM, Mnl_y * rM, Mnd_y * rM, Mn_y * rM,
+                                    Mne_z * rM, Mnl_z * rM, Mnd_z * rM, Mn_z * rM,
+                                    Vnz * rF, Vny * rF, h_web * rL, h_flange * rL, profile.t * len_conv * rL,
+                                    profile.P_crl, profile.P_crd, profile.M_Flange_crl, profile.M_Flange_crd, profile.M_Web_crl, profile.M_Web_crd, // Düzeltilen Kısım
+                                    n_req * rF, phi_c, phi_t, phi_b, phi_v,
+                                    rptMetric ? "MPa" : "Pa", rptMetric ? "mm" : "m", m_xo * rL
+                                );
+
+                            AisiDsmDesign.GenerateDsmDetailSection(
+                                    pdfDoc, normalFont, boldFont, mathFont,
+                                    ln.SectionName, ln.MaterialName, profile,
+                                    E, m_Fy, m_Area, m_Sf_y, m_Sf_z,
+                                    Pne, Pnl, Pnd, Mne_y, Mnl_y, Mnd_y, Mne_z, Mnl_z, Mnd_z,
+                                    phi_c, phi_b, FemSolver.IsImperial);
+
+                            AisiDsmDesign.GenerateGlobalStrengthSection(
+                                    pdfDoc, normalFont, boldFont, mathFont,
+                                    m_Area, m_Iyy, m_Izz, m_J, m_Cw, m_ro, m_Sf_y, m_Sf_z,
+                                    E, G, m_Fy,
+                                    Ly, Lz, botComp ? LtB : Lt, ln.Ky, ln.Kz, botComp ? ln.KtBot : ln.Kt,
+                                    h_web, h_flange, profile.t * len_conv,
+                                    profile.IsDoubleProfile ? 2.0 : 1.0,
+                                    (profile.ShapeType == "Lipped C Shape" ? 2.0 : 1.0) * (profile.IsDoubleProfile ? 2.0 : 1.0),
+                                    phi_c, phi_t, phi_b, phi_v, FemSolver.IsImperial, m_xo, botComp ? "BOTTOM flange" : "TOP flange");
+                            pdfDoc.NewPage();
+
+                            // DCR Başlığındaki
+                            pdfDoc.Add(new Paragraph("=== 4. AISI S100-16 BIAXIAL INTERACTION AND DCR ===", boldFont));
+                            pdfDoc.Add(new Paragraph("\n=== Pne (NOMINAL EKSENEL BASINÇ KUVVETI) HESAP ADIMLARI ===", boldFont));
+                            pdfDoc.Add(new Paragraph("   1. Atalet Yaricaplari: ry = sqrt(Iyy / Ag), rz = sqrt(Izz / Ag)", normalFont));
+                            pdfDoc.Add(new Paragraph("   2. Elastik Burkulma: Fey = (pi^2*E)/(Ky*Ly/ry)^2, Fez = (pi^2*E)/(Kz*Lz/rz)^2, Ft = (1/(Ag*ro^2))*(G*J + (pi^2*E*Cw)/(Kt*Lt)^2)", normalFont));
+                            pdfDoc.Add(new Paragraph("   3. Egilmeli-Burulmali: Fcre_FT = (1/2B) * [(Fez+Ft) - sqrt((Fez+Ft)^2 - 4B*Fez*Ft)]", normalFont));
+                            pdfDoc.Add(new Paragraph("   4. Kritik Gerilme: Fcre = min(Fey, Fcre_FT), lambda_c = sqrt(Fy / Fcre)", normalFont));
+                            pdfDoc.Add(new Paragraph("   5. Nihai Kapasite: Fn = (lambda_c <= 1.5) ? (0.658^(lambda_c^2))*Fy : (0.877/lambda_c^2)*Fy => Pne = Ag * Fn", normalFont));
+
+                            pdfDoc.Add(new Paragraph("\n=== Mne,y (NOMINAL EGILME MOMENTI) HESAP ADIMLARI ===", boldFont));
+                            pdfDoc.Add(new Paragraph("   1. Kritik Gerilmeler: sigma_ez = (pi^2*E)/(Kz*Lz/rz)^2, sigma_t = (1/(Ag*ro^2))*(G*J + (pi^2*E*Cw)/(Kt*Lt)^2)", normalFont));
+                            pdfDoc.Add(new Paragraph("   2. Yanal Burulmali Burkulma: Fcre = (Cb * ro * Ag * sqrt(sigma_ez * sigma_t)) / Sf_y", normalFont));
+                            pdfDoc.Add(new Paragraph("   3. Nihai Kapasite: (Fcre >= 2.78Fy) => Fn = Fy ; (0.56Fy < Fcre < 2.78Fy) => Fn = 10/9*Fy*(1 - 10Fy/36Fcre) ; (Fcre <= 0.56Fy) => Fn = Fcre", normalFont));
+                            pdfDoc.Add(new Paragraph("=> Mne,y = Sf_y * Fn\n", normalFont));
+
+                            pdfDoc.Add(new Paragraph("=== 5. AISI S100-16 BIAXIAL INTERACTION AND DCR ===", boldFont));
+
+                            double dcr_axial = Math.Abs(n_req) / cap_axial;
+                            double dcr_moment_y = my_req / cap_moment_y;
+                            double dcr_moment_z = mz_req / cap_moment_z;
+                            double final_dcr_axial_bend = dcr_axial + dcr_moment_y + dcr_moment_z;
+                            double dcr_shear_z = vz_req / (phi_v * Vnz);
+                            double dcr_shear_y = vy_req / (phi_v * Vny);
+                            double final_dcr = Math.Max(final_dcr_axial_bend, Math.Max(dcr_shear_z, dcr_shear_y));
+
+                            n_req *= rF; cap_axial *= rF; my_req *= rM; mz_req *= rM; cap_moment_y *= rM; cap_moment_z *= rM;
+                            vz_req *= rF; vy_req *= rF; Vnz *= rF; Vny *= rF;
+
+                            if (n_req > 0)
+                            {
+                                pdfDoc.Add(new Paragraph("- Section H1.1: Tension and Bending Interaction (Eq. H1.1-1)", normalFont));
+                                pdfDoc.Add(new Paragraph($"  {n_req:0.000} / {cap_axial:0.00} + {my_req:0.000} / {cap_moment_y:0.00} + {mz_req:0.000} / {cap_moment_z:0.00} = {final_dcr_axial_bend:0.000}", mathFont));
+                            }
+                            else
+                            {
+                                pdfDoc.Add(new Paragraph("- Section H1.2: Compression and Bending Interaction (Eq. H1.2-1)", normalFont));
+                                pdfDoc.Add(new Paragraph($"  {Math.Abs(n_req):0.000} / {cap_axial:0.00} + {my_req:0.000} / {cap_moment_y:0.00} + {mz_req:0.000} / {cap_moment_z:0.00} = {final_dcr_axial_bend:0.000}", mathFont));
+                            }
+
+                            pdfDoc.Add(new Paragraph($"  Shear Z DCR: {vz_req:0.000} / {phi_v * Vnz:0.00} = {dcr_shear_z:0.000}", mathFont));
+                            pdfDoc.Add(new Paragraph($"  Shear Y DCR: {vy_req:0.000} / {phi_v * Vny:0.00} = {dcr_shear_y:0.000}\n", mathFont));
+
+                            iTextSharp.text.Font resultFont = FontFactory.GetFont(FontFactory.HELVETICA_BOLD, 12, final_dcr > 1.0 ? BaseColor.RED : new BaseColor(0, 128, 0));
+                            pdfDoc.Add(new Paragraph($"RESULT EVALUATION: Max DCR = {final_dcr:0.000} {(final_dcr > 1.0 ? "-> FAIL (Section Capacity Exceeded)" : "-> PASS (Design Complies with AISI Standards)")}", resultFont));
+        }
+
         private void ExportToPdf()
         {
             if (lines.Count == 0 || allLineDCRs.Count == 0)
@@ -721,6 +1067,20 @@ namespace FreeBodySolver.UI
             }
 
             var cache = AnalysisResultCache.Current;
+            var missingFsa = new List<string>();
+            foreach (var secName in lines.Select(l => l.SectionName).Where(n => !string.IsNullOrEmpty(n)).Distinct())
+            {
+                var secRec = SectionDatabase.FindRecord(secName);
+                var fs = secRec == null ? null : secRec.FsaSummary;
+                if (fs == null || fs.AxialCompression0 == null || fs.Bending0 == null || fs.Bending90 == null || fs.Bending270 == null)
+                    missingFsa.Add(secName);
+            }
+            if (missingFsa.Count > 0)
+            {
+                MessageBox.Show("FSA results are missing for the following section(s):\n\n" + string.Join("\n", missingFsa) +
+                    "\n\nPlease perform FSA for these sections first, then create the report.", "FSA Required", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
             double globalMaxDCR = -1.0;
             Line criticalLine = null;
 
@@ -753,10 +1113,14 @@ namespace FreeBodySolver.UI
 
                 if (sfd.ShowDialog() == DialogResult.OK)
                 {
+                    bool? paperA1 = FreeBodySolver.Core.PdfA1Composer.AskPaperSize(this);
+                    if (paperA1 == null) return;
+                    bool useA1 = paperA1.Value;
                     try
                     {
                         Document pdfDoc = new Document(PageSize.A4, 30, 30, 40, 40);
-                        PdfWriter.GetInstance(pdfDoc, new FileStream(sfd.FileName, FileMode.Create));
+                        Stream a4Stream = useA1 ? (Stream)new MemoryStream() : new FileStream(sfd.FileName, FileMode.Create);
+                        PdfWriter.GetInstance(pdfDoc, a4Stream);
                         pdfDoc.Open();
 
                         iTextSharp.text.Font titleFont = FontFactory.GetFont(FontFactory.HELVETICA_BOLD, 15, BaseColor.DARK_GRAY);
@@ -776,6 +1140,35 @@ namespace FreeBodySolver.UI
                         pdfDoc.Add(new Paragraph($"Total Line Count: {lines.Count}", normalFont));
                         pdfDoc.Add(new Paragraph("\n"));
 
+                        pdfDoc.NewPage();
+                        FreeBodySolver.Core.ReportModelPages.Write(pdfDoc, nodes, lines, cache.Supports, lineLoads, NodeLoads, titleFont, boldFont, normalFont, !useA1);
+                        pdfDoc.NewPage();
+                        pdfDoc.Add(new Paragraph("AISI CHECK - CAPACITY RATIOS (DCR)", titleFont));
+                        pdfDoc.Add(new Paragraph("Maximum demand/capacity ratio along each member. Labels show the maximum DCR of each line.", normalFont));
+                        {
+                            float oz = viewZoom; PointF op = viewPan; bool osel = diagSelected;
+                            viewZoom = 1f; viewPan = PointF.Empty; diagSelected = false;
+                            try
+                            {
+                                bool rotDcr = !useA1 && (nodes.Values.Max(v => v.X) - nodes.Values.Min(v => v.X)) > (nodes.Values.Max(v => v.Y) - nodes.Values.Min(v => v.Y)); if (rotDcr) { float asp = (nodes.Values.Max(v => v.X) - nodes.Values.Min(v => v.X)) / Math.Max(1e-3f, nodes.Values.Max(v => v.Y) - nodes.Values.Min(v => v.Y)); paintW = 1100; paintH = (int)Math.Min(700f, Math.Max(380f, (1100f - 140f) / asp + 180f)); }
+                                using (var dbmp = new Bitmap(paintW > 0 ? paintW : Math.Max(300, diagramCanvas.Width), paintH > 0 ? paintH : Math.Max(200, diagramCanvas.Height)))
+                                {
+                                    using (var gb = Graphics.FromImage(dbmp)) { gb.Clear(Color.White); DiagramCanvas_Paint(diagramCanvas, new PaintEventArgs(gb, new System.Drawing.Rectangle(0, 0, dbmp.Width, dbmp.Height))); }
+                                    if (rotDcr) dbmp.RotateFlip(RotateFlipType.Rotate270FlipNone);
+                                    using (var dms = new MemoryStream())
+                                    {
+                                        dbmp.Save(dms, System.Drawing.Imaging.ImageFormat.Png);
+                                        var dimg = iTextSharp.text.Image.GetInstance(dms.ToArray());
+                                        dimg.ScaleToFit(pdfDoc.PageSize.Width - pdfDoc.LeftMargin - pdfDoc.RightMargin - 20f, rotDcr ? 640f : 420f);
+                                        dimg.Alignment = Element.ALIGN_CENTER;
+                                        pdfDoc.Add(dimg);
+                                    }
+                                }
+                            }
+                            finally { paintW = -1; paintH = -1; viewZoom = oz; viewPan = op; diagSelected = osel; diagramCanvas.Invalidate(); }
+                        }
+                        pdfDoc.NewPage();
+                        FreeBodySolver.Core.ReportSectionPages.Write(pdfDoc, lines, profileProps, titleFont, boldFont, normalFont, mathFont);
                         pdfDoc.Add(new Paragraph("OVERALL MODEL SUMMARY RESULTS TABLE", subTitleFont));
                         pdfDoc.Add(new Paragraph("\n"));
 
@@ -836,213 +1229,45 @@ namespace FreeBodySolver.UI
                         pdfDoc.Add(table);
                         pdfDoc.Add(new Paragraph("\n"));
 
-                        pdfDoc.Add(new Paragraph($"DETAILED ANALYSIS FOR THE MOST CRITICAL MEMBER (ID: {ln.Id})", subTitleFont));
+                        var detailLocs = new List<Tuple<Line, int, string>>();
+                        foreach (var rptLine in lines)
+                        {
+                            if (!allLineDCRs.ContainsKey(rptLine.Id)) continue;
+                            double[] ld = allLineDCRs[rptLine.Id];
+                            int critI = Array.IndexOf(ld, ld.Max());
+                            if (ld[critI] <= 0) continue;
+                            bool critAtSupport = (critI == 0 || critI == segs);
+                            if (ld[0] > 0) detailLocs.Add(Tuple.Create(rptLine, 0, critI == 0 ? "Support A (start) - CRITICAL" : "Support A (start)"));
+                            if (!critAtSupport) detailLocs.Add(Tuple.Create(rptLine, critI, "Most critical segment on line"));
+                            if (ld[segs] > 0) detailLocs.Add(Tuple.Create(rptLine, segs, critI == segs ? "Support B (end) - CRITICAL" : "Support B (end)"));
+                        }
+
+                        if (detailLocs.Count == 0)
+                            pdfDoc.Add(new Paragraph("No internal forces (Demands) were detected for load combinations on this model.", normalFont));
+
+                        bool diagDone = false;
+                        bool firstLoc = true;
+                        foreach (var loc in detailLocs)
+                        {
+                        ln = loc.Item1;
+                        int locIdx = loc.Item2;
+                        if (!firstLoc) pdfDoc.NewPage();
+                        firstLoc = false;
+                        pdfDoc.Add(new Paragraph($"DETAILED ANALYSIS - LINE {ln.Id}: {loc.Item3}", subTitleFont));
 
                         double[] dcrs = allLineDCRs[ln.Id];
-                        double maxDcrOfLine = dcrs.Max();
+                        double maxDcrOfLine = dcrs[locIdx];
+                        bool isGlobalCrit = !diagDone && ln == criticalLine && Math.Abs(dcrs[locIdx] - globalMaxDCR) < 1e-12;
 
                         if (maxDcrOfLine > 0)
                         {
-                            int maxIdx = Array.IndexOf(dcrs, maxDcrOfLine);
+                            int maxIdx = locIdx;
                             string govCombo = allLineCombos[ln.Id][maxIdx];
-                            var data = cache.LineResults[ln.Id][govCombo];
+                            WriteSegmentDetail(pdfDoc, normalFont, boldFont, mathFont, subFont, symbolFont, ln, maxIdx);
 
-                            double n_req = data.N[maxIdx];
-                            double m_total = data.M[maxIdx];
-                            double v_total_frame = data.V[maxIdx];
-
-                            double theta = ln.Orientation * Math.PI / 180.0;
-                            double mz_total = data.Mz != null ? data.Mz[maxIdx] : 0.0;
-                            double vy_total = data.Vy != null ? data.Vy[maxIdx] : 0.0;
-                            double my_req = Math.Abs(m_total * Math.Cos(theta) - mz_total * Math.Sin(theta));
-                            double mz_req = Math.Abs(m_total * Math.Sin(theta) + mz_total * Math.Cos(theta));
-                            double vz_req = Math.Abs(v_total_frame * Math.Cos(theta) - vy_total * Math.Sin(theta));
-                            double vy_req = Math.Abs(v_total_frame * Math.Sin(theta) + vy_total * Math.Cos(theta));
-
-                            var p1 = nodes[ln.A];
-                            var p2 = nodes[ln.B];
-                            double L_total = Math.Sqrt(Math.Pow(p2.X - p1.X, 2) + Math.Pow(p2.Y - p1.Y, 2));
-                            double currentX = L_total * maxIdx / cache.Segments;
-
-                            pdfDoc.Add(new Paragraph($"Analyzed Member (Line): ID {ln.Id} (Node {ln.A} -> Node {ln.B})", normalFont));
-                            pdfDoc.Add(new Paragraph($"Section Profile: {ln.SectionName}  |  Material: {ln.MaterialName}", normalFont));
-                            bool rptMetric = !FemSolver.IsImperial;
-                            double rF = rptMetric ? 1e3 : 1.0, rM = rptMetric ? 1e6 : 1.0, rL = rptMetric ? 1e3 : 1.0, rS = rptMetric ? 1e-3 : 1.0;
-                            pdfDoc.Add(new Paragraph($"Critical Location: {currentX * rL:0.00} {(rptMetric ? "mm" : "m")} (Segment {maxIdx})", normalFont));
-                            pdfDoc.Add(new Paragraph($"Critical Combination: {govCombo}", normalFont));
-                            pdfDoc.Add(new Paragraph($"Axial Force (N_req): {n_req * rF:0.000} {(rptMetric ? "N" : "kN")} {(n_req > 0 ? "(Tension)" : "(Compression)")}", normalFont));
-                            pdfDoc.Add(new Paragraph($"Strong Axis Moment (My_req): {my_req * rM:0.000} {(rptMetric ? "N-mm" : "kNm")}", normalFont));
-                            pdfDoc.Add(new Paragraph($"Weak Axis Moment (Mz_req): {mz_req * rM:0.000} {(rptMetric ? "N-mm" : "kNm")}", normalFont));
-                            pdfDoc.Add(new Paragraph($"Strong Axis Shear (Vz_req): {vz_req * rF:0.000} {(rptMetric ? "N" : "kN")}", normalFont));
-                            pdfDoc.Add(new Paragraph($"Weak Axis Shear (Vy_req): {vy_req * rF:0.000} {(rptMetric ? "N" : "kN")}\n", normalFont));
-
-                            var profile = profileProps[ln.SectionName];
-                            var material = MaterialDatabase.LoadMaterials().FirstOrDefault(m => m.Name == ln.MaterialName);
-
-                            SectionGenerator generator = new SectionGenerator();
-                            if (profile.ShapeType == "Lipped C Shape")
-                                generator.GenerateLippedC(profile.A, profile.B, profile.C, profile.t, profile.R, 2, 4, 4, 3);
-                            else
-                                generator.GenerateUShape(profile.A, profile.B, profile.t, profile.R, 4, 4, 3);
-
-                            double genArea = generator.Area;
-                            double genIyy = generator.Iyy;
-                            double genIzz = generator.Izz;
-                            if (profile.IsDoubleProfile) { genArea *= 2; genIyy *= 2; genIzz *= 2; }
-                            if (profile.GrossArea > 0) { genArea = profile.GrossArea; genIyy = profile.GrossIx; genIzz = profile.GrossIy; }
-
-                            double len_conv = FemSolver.IsImperial ? 0.00328084 : 0.001;
-                            double area_conv = FemSolver.IsImperial ? 1.07639e-5 : 1e-6;
-                            double inertia_conv = FemSolver.IsImperial ? 1.15822e-10 : 1e-12;
-                            double fy_conv = FemSolver.IsImperial ? 0.145038 : 1000.0;
-
-                            double m_Area = genArea * area_conv;
-                            if (m_Area <= 0) m_Area = 0.001;
-                            double m_Iyy = genIyy * inertia_conv;
-                            double m_Izz = genIzz * inertia_conv;
-                            double m_J = m_Iyy * 0.01;
-                            double m_Cw = 0.0;
-                            double m_ro = Math.Sqrt((m_Iyy + m_Izz) / m_Area);
-                            double m_xo = 0.0, m_yo = 0.0;
-                            if (profile.GrossArea > 0)
+                            if (isGlobalCrit && !govCombo.Contains("No Load"))
                             {
-                                m_J = profile.GrossJ * inertia_conv; m_Cw = profile.GrossCw * Math.Pow(len_conv, 6);
-                                m_xo = profile.GrossXo * len_conv; m_yo = profile.GrossYo * len_conv;
-                                if (profile.GrossRo > 0) m_ro = profile.GrossRo * len_conv;
-                            }
-
-                            double m_Sf_y = m_Iyy / ((profile.A * len_conv) / 2.0);
-                            double m_Sf_z = m_Izz / ((profile.B * len_conv) / 2.0);
-                            if (profile.GrossSx > 0) m_Sf_y = profile.GrossSx * Math.Pow(len_conv, 3);
-                            if (profile.GrossSy > 0) m_Sf_z = profile.GrossSy * Math.Pow(len_conv, 3);
-                            double m_Fy = material.Fy * fy_conv;
-
-                            double Ly = (ln.Ly == -1) ? L_total : ln.Ly;
-                            double Lz = (ln.Lz == -1) ? L_total : ln.Lz;
-                            double Lt = (ln.Lt == -1) ? L_total : ln.Lt;
-
-                            double E = FemSolver.E;
-                            double G = E / (2 * (1 + 0.3));
-                            if (profile.MaterialE > 0) { E = profile.MaterialE * fy_conv; G = (profile.MaterialG > 0 ? profile.MaterialG : profile.MaterialE / 2.6) * fy_conv; }
-
-                            double Pne = AisiDsmDesign.CalculateCompressionGlobal(m_Area, m_Iyy, m_Izz, m_J, m_Cw, m_yo, m_xo, m_ro, Ly, Lz, Lt, ln.Ky, ln.Kz, ln.Kt, E, G, m_Fy);
-                            double Pnl = AisiDsmDesign.CalculateCompressionLocal(Pne, profile.P_crl, m_Area, m_Fy);
-                            double Pnd = AisiDsmDesign.CalculateCompressionDistortional(profile.P_crd, m_Area, m_Fy);
-                            double Pn = Math.Min(Pne, Math.Min(Pnl, Pnd));
-
-                            double Tn = AisiDsmDesign.CalculateTension(m_Area, m_Fy);
-
-                            double Mne_y = AisiDsmDesign.CalculateBendingGlobal(m_Area, m_Izz, m_J, m_Cw, m_ro, m_Sf_y, Lz, Lt, ln.Kz, ln.Kt, E, G, m_Fy);
-                            double Mnl_y = AisiDsmDesign.CalculateBendingLocal(Mne_y, profile.M_Flange_crl, m_Sf_y, m_Fy);
-                            double Mnd_y = AisiDsmDesign.CalculateBendingDistortional(profile.M_Flange_crd, m_Sf_y, m_Fy);
-                            double Mn_y = Math.Min(Mne_y, Math.Min(Mnl_y, Mnd_y));
-
-                            double Mne_z = m_Sf_z * m_Fy;
-                            double Mnl_z = AisiDsmDesign.CalculateBendingLocal(Mne_z, profile.M_Web_crl, m_Sf_z, m_Fy);
-                            double Mnd_z = AisiDsmDesign.CalculateBendingDistortional(profile.M_Web_crd, m_Sf_z, m_Fy);
-                            double Mn_z = Math.Min(Mne_z, Math.Min(Mnl_z, Mnd_z));
-
-                            double h_web = profile.A * len_conv - 2 * profile.R * len_conv - 2 * profile.t * len_conv;
-                            if (h_web <= 0) h_web = profile.A * len_conv;
-                            double Vnz = AisiDsmDesign.CalculateShear(h_web, profile.t * len_conv, E, m_Fy);
-
-                            double h_flange = profile.B * len_conv - profile.R * len_conv - profile.t * len_conv;
-                            if (h_flange <= 0) h_flange = profile.B * len_conv;
-                            double Vny = AisiDsmDesign.CalculateShear(h_flange, profile.t * len_conv, E, m_Fy) * (profile.ShapeType == "Lipped C Shape" ? 2 : 1);
-
-                            if (profile.IsDoubleProfile) { Vnz *= 2; Vny *= 2; }
-
-                            double phi_c = 0.85, phi_b = 0.90, phi_t = 0.90, phi_v = 0.95;
-
-                            double cap_axial = n_req > 0 ? (phi_t * Tn) : (phi_c * Pn);
-                            double cap_moment_y = phi_b * Mn_y;
-                            double cap_moment_z = phi_b * Mn_z;
-                            if (profile.HasFsa)
-                            {
-                                double mz_sgn = m_total * Math.Sin(theta) + mz_total * Math.Cos(theta);
-                                double z90 = Math.Min(Mne_z, Math.Min(AisiDsmDesign.CalculateBendingLocal(Mne_z, profile.M90_crl, m_Sf_z, m_Fy), AisiDsmDesign.CalculateBendingDistortional(profile.M90_crd, m_Sf_z, m_Fy)));
-                                double z270 = Math.Min(Mne_z, Math.Min(AisiDsmDesign.CalculateBendingLocal(Mne_z, profile.M270_crl, m_Sf_z, m_Fy), AisiDsmDesign.CalculateBendingDistortional(profile.M270_crd, m_Sf_z, m_Fy)));
-                                cap_moment_z = phi_b * (mz_sgn < 0 ? z90 : z270);
-                            }
-
-                            AisiDsmDesign.GenerateDetailedReportToPdf(
-                                    pdfDoc, normalFont, boldFont, mathFont, subFont, symbolFont,
-                                    m_Area * rL * rL, m_Iyy * Math.Pow(rL, 4), m_Izz * Math.Pow(rL, 4), m_J * Math.Pow(rL, 4), m_Cw * Math.Pow(rL, 6), m_ro * rL, m_Sf_y * Math.Pow(rL, 3), m_Sf_z * Math.Pow(rL, 3), E * rS, G * rS, m_Fy * rS,
-                                    Ly * rL, Lz * rL, Lt * rL, ln.Ky, ln.Kz, ln.Kt,
-                                    Pne * rF, Pnl * rF, Pnd * rF, Pn * rF, Tn * rF,
-                                    Mne_y * rM, Mnl_y * rM, Mnd_y * rM, Mn_y * rM,
-                                    Mne_z * rM, Mnl_z * rM, Mnd_z * rM, Mn_z * rM,
-                                    Vnz * rF, Vny * rF, h_web * rL, h_flange * rL, profile.t * len_conv * rL,
-                                    profile.P_crl, profile.P_crd, profile.M_Flange_crl, profile.M_Flange_crd, profile.M_Web_crl, profile.M_Web_crd, // Düzeltilen Kısım
-                                    n_req * rF, phi_c, phi_t, phi_b, phi_v,
-                                    rptMetric ? "MPa" : "Pa", rptMetric ? "mm" : "m", m_xo * rL
-                                );
-
-                            AisiDsmDesign.GenerateDsmDetailSection(
-                                    pdfDoc, normalFont, boldFont, mathFont,
-                                    ln.SectionName, ln.MaterialName, profile,
-                                    E, m_Fy, m_Area, m_Sf_y, m_Sf_z,
-                                    Pne, Pnl, Pnd, Mne_y, Mnl_y, Mnd_y, Mne_z, Mnl_z, Mnd_z,
-                                    phi_c, phi_b, FemSolver.IsImperial);
-
-                            AisiDsmDesign.GenerateGlobalStrengthSection(
-                                    pdfDoc, normalFont, boldFont, mathFont,
-                                    m_Area, m_Iyy, m_Izz, m_J, m_Cw, m_ro, m_Sf_y, m_Sf_z,
-                                    E, G, m_Fy,
-                                    Ly, Lz, Lt, ln.Ky, ln.Kz, ln.Kt,
-                                    h_web, h_flange, profile.t * len_conv,
-                                    profile.IsDoubleProfile ? 2.0 : 1.0,
-                                    (profile.ShapeType == "Lipped C Shape" ? 2.0 : 1.0) * (profile.IsDoubleProfile ? 2.0 : 1.0),
-                                    phi_c, phi_t, phi_b, phi_v, FemSolver.IsImperial, m_xo);
-                            pdfDoc.NewPage();
-
-                            // DCR Başlığındaki
-                            pdfDoc.Add(new Paragraph("=== 4. AISI S100-16 BIAXIAL INTERACTION AND DCR ===", boldFont));
-                            pdfDoc.Add(new Paragraph("\n=== Pne (NOMINAL EKSENEL BASINÇ KUVVETI) HESAP ADIMLARI ===", boldFont));
-                            pdfDoc.Add(new Paragraph("1. Atalet Yaricaplari: ry = sqrt(Iyy / Ag), rz = sqrt(Izz / Ag)", normalFont));
-                            pdfDoc.Add(new Paragraph("2. Elastik Burkulma: Fey = (pi^2*E)/(Ky*Ly/ry)^2, Fez = (pi^2*E)/(Kz*Lz/rz)^2, Ft = (1/(Ag*ro^2))*(G*J + (pi^2*E*Cw)/(Kt*Lt)^2)", normalFont));
-                            pdfDoc.Add(new Paragraph("3. Egilmeli-Burulmali: Fcre_FT = (1/2B) * [(Fez+Ft) - sqrt((Fez+Ft)^2 - 4B*Fez*Ft)]", normalFont));
-                            pdfDoc.Add(new Paragraph("4. Kritik Gerilme: Fcre = min(Fey, Fcre_FT), lambda_c = sqrt(Fy / Fcre)", normalFont));
-                            pdfDoc.Add(new Paragraph("5. Nihai Kapasite: Fn = (lambda_c <= 1.5) ? (0.658^(lambda_c^2))*Fy : (0.877/lambda_c^2)*Fy => Pne = Ag * Fn", normalFont));
-
-                            pdfDoc.Add(new Paragraph("\n=== Mne,y (NOMINAL EGILME MOMENTI) HESAP ADIMLARI ===", boldFont));
-                            pdfDoc.Add(new Paragraph("1. Kritik Gerilmeler: sigma_ez = (pi^2*E)/(Kz*Lz/rz)^2, sigma_t = (1/(Ag*ro^2))*(G*J + (pi^2*E*Cw)/(Kt*Lt)^2)", normalFont));
-                            pdfDoc.Add(new Paragraph("2. Yanal Burulmali Burkulma: Fcre = (Cb * ro * Ag * sqrt(sigma_ez * sigma_t)) / Sf_y", normalFont));
-                            pdfDoc.Add(new Paragraph("3. Nihai Kapasite: (Fcre >= 2.78Fy) => Fn = Fy ; (0.56Fy < Fcre < 2.78Fy) => Fn = 10/9*Fy*(1 - 10Fy/36Fcre) ; (Fcre <= 0.56Fy) => Fn = Fcre", normalFont));
-                            pdfDoc.Add(new Paragraph("=> Mne,y = Sf_y * Fn\n", normalFont));
-
-                            pdfDoc.Add(new Paragraph("=== 5. AISI S100-16 BIAXIAL INTERACTION AND DCR ===", boldFont));
-
-                            double dcr_axial = Math.Abs(n_req) / cap_axial;
-                            double dcr_moment_y = my_req / cap_moment_y;
-                            double dcr_moment_z = mz_req / cap_moment_z;
-                            double final_dcr_axial_bend = dcr_axial + dcr_moment_y + dcr_moment_z;
-                            double dcr_shear_z = vz_req / (phi_v * Vnz);
-                            double dcr_shear_y = vy_req / (phi_v * Vny);
-                            double final_dcr = Math.Max(final_dcr_axial_bend, Math.Max(dcr_shear_z, dcr_shear_y));
-
-                            n_req *= rF; cap_axial *= rF; my_req *= rM; mz_req *= rM; cap_moment_y *= rM; cap_moment_z *= rM;
-                            vz_req *= rF; vy_req *= rF; Vnz *= rF; Vny *= rF;
-
-                            if (n_req > 0)
-                            {
-                                pdfDoc.Add(new Paragraph("- Section H1.1: Tension and Bending Interaction (Eq. H1.1-1)", normalFont));
-                                pdfDoc.Add(new Paragraph($"  {n_req:0.000} / {cap_axial:0.00} + {my_req:0.000} / {cap_moment_y:0.00} + {mz_req:0.000} / {cap_moment_z:0.00} = {final_dcr_axial_bend:0.000}", mathFont));
-                            }
-                            else
-                            {
-                                pdfDoc.Add(new Paragraph("- Section H1.2: Compression and Bending Interaction (Eq. H1.2-1)", normalFont));
-                                pdfDoc.Add(new Paragraph($"  {Math.Abs(n_req):0.000} / {cap_axial:0.00} + {my_req:0.000} / {cap_moment_y:0.00} + {mz_req:0.000} / {cap_moment_z:0.00} = {final_dcr_axial_bend:0.000}", mathFont));
-                            }
-
-                            pdfDoc.Add(new Paragraph($"  Shear Z DCR: {vz_req:0.000} / {phi_v * Vnz:0.00} = {dcr_shear_z:0.000}", mathFont));
-                            pdfDoc.Add(new Paragraph($"  Shear Y DCR: {vy_req:0.000} / {phi_v * Vny:0.00} = {dcr_shear_y:0.000}\n", mathFont));
-
-                            iTextSharp.text.Font resultFont = FontFactory.GetFont(FontFactory.HELVETICA_BOLD, 12, final_dcr > 1.0 ? BaseColor.RED : new BaseColor(0, 128, 0));
-                            pdfDoc.Add(new Paragraph($"RESULT EVALUATION: Max DCR = {final_dcr:0.000} {(final_dcr > 1.0 ? "-> FAIL (Section Capacity Exceeded)" : "-> PASS (Design Complies with AISI Standards)")}", resultFont));
-
-                            if (!govCombo.Contains("No Load"))
-                            {
+                                diagDone = true;
                                 pdfDoc.NewPage();
                                 pdfDoc.Add(new Paragraph("=== 6. FORCE AND DEFLECTION DIAGRAMS FOR CRITICAL COMBINATION ===", boldFont));
                                 pdfDoc.Add(new Paragraph($"Diagrams calculated for the most critical load combination ({govCombo}).", normalFont));
@@ -1065,8 +1290,10 @@ namespace FreeBodySolver.UI
                         {
                             pdfDoc.Add(new Paragraph("No internal forces (Demands) were detected for load combinations on this model.", normalFont));
                         }
+                        }
 
                         pdfDoc.Close();
+                        if (useA1) FreeBodySolver.Core.PdfA1Composer.Compose(((MemoryStream)a4Stream).ToArray(), sfd.FileName);
                         MessageBox.Show($"Report generated successfully:\n{sfd.FileName}", "Report Complete", MessageBoxButtons.OK, MessageBoxIcon.Information);
                     }
                     catch (Exception ex)

@@ -8,6 +8,40 @@ namespace FreeBodySolver.Solver
 {
     public static class InternalForceCalculator
     {
+        private static readonly Dictionary<(FreeBodySolver.Models.SectionProfile, bool), (double A, double Iyy, double Izz)> sectionPropCache = new Dictionary<(FreeBodySolver.Models.SectionProfile, bool), (double A, double Iyy, double Izz)>();
+
+        public static double GetEffectiveI(Line ln, double L, out double currentA)
+        {
+            double currentI = FemSolver.I; currentA = FemSolver.A;
+            if (!string.IsNullOrEmpty(ln.SectionName))
+            {
+                var prof = FreeBodySolver.Core.SectionDatabase.LoadProfiles().FirstOrDefault(p => p.Name == ln.SectionName);
+                if (prof != null)
+                {
+                    var key = (prof, FemSolver.IsImperial);
+                    if (!sectionPropCache.TryGetValue(key, out var sp))
+                    {
+                        FreeBodySolver.Sections.SectionGenerator generator = new FreeBodySolver.Sections.SectionGenerator();
+                        if (prof.ShapeType == "Lipped C Shape") generator.GenerateLippedC(prof.A, prof.B, prof.C, prof.t, prof.R, 2, 4, 4, 3);
+                        else generator.GenerateUShape(prof.A, prof.B, prof.t, prof.R, 4, 4, 3);
+                        double ac = FemSolver.IsImperial ? 1.07639e-5 : 1e-6; double ic = FemSolver.IsImperial ? 1.15822e-10 : 1e-12;
+                        double a0 = generator.Area * ac, iy0 = generator.Iyy * ic, iz0 = generator.Izz * ic;
+                        if (prof.IsDoubleProfile) { a0 *= 2; iy0 *= 2; iz0 *= 2; }
+                        if (prof.GrossArea > 0) { a0 = prof.GrossArea * 1e-6; iy0 = prof.GrossIx * 1e-12; iz0 = prof.GrossIy * 1e-12; }
+                        sp = (a0, iy0, iz0);
+                        sectionPropCache[key] = sp;
+                    }
+                    currentA = sp.A; double iyy_val = sp.Iyy; double izz_val = sp.Izz;
+                    double alphaRad = ln.Orientation * Math.PI / 180.0;
+                    EffectiveInertia.GetFactors(ln, L, prof, FreeBodySolver.Core.MaterialDatabase.LoadMaterials(), out double fStrong, out double fWeak);
+                    iyy_val *= fStrong; izz_val *= fWeak;
+                    currentI = iyy_val * Math.Pow(Math.Cos(alphaRad), 2) + izz_val * Math.Pow(Math.Sin(alphaRad), 2);
+                }
+            }
+            if (currentI <= 0) currentI = 1e-5; if (currentA <= 0) currentA = 0.01;
+            return currentI;
+        }
+
         public static void GetLineDataShared(Line ln, string comboName, int segments, Dictionary<int, PointF> nodes, Dictionary<int, int> nodeMap, Dictionary<int, List<LoadEntry>> lineLoads, Dictionary<string, (double[] U, double[] R)> results, out double[] X, out double[] My_frame, out double[] Vz_frame, out double[] N, out double[] D, out double[] Mz_frame, out double[] Vy_frame, Dictionary<int, SupportCondition> supports)
         {
             X = new double[segments + 1]; My_frame = new double[segments + 1]; Vz_frame = new double[segments + 1];
@@ -26,25 +60,7 @@ namespace FreeBodySolver.Solver
 
             LoadResolver.Resolve(lineLoads.ContainsKey(ln.Id) ? lineLoads[ln.Id] : null, combo.Factors, c, s, ln.Orientation, out double w_local_x, out double w_local_z, out double loc_y);
 
-            double currentI = FemSolver.I; double currentA = FemSolver.A;
-            if (!string.IsNullOrEmpty(ln.SectionName))
-            {
-                var prof = FreeBodySolver.Core.SectionDatabase.LoadProfiles().FirstOrDefault(p => p.Name == ln.SectionName);
-                if (prof != null)
-                {
-                    FreeBodySolver.Sections.SectionGenerator generator = new FreeBodySolver.Sections.SectionGenerator();
-                    if (prof.ShapeType == "Lipped C Shape") generator.GenerateLippedC(prof.A, prof.B, prof.C, prof.t, prof.R, 2, 4, 4, 3);
-                    else generator.GenerateUShape(prof.A, prof.B, prof.t, prof.R, 4, 4, 3);
-                    double area_conv = FemSolver.IsImperial ? 1.07639e-5 : 1e-6; double i_conv = FemSolver.IsImperial ? 1.15822e-10 : 1e-12;
-                    currentA = generator.Area * area_conv;
-                    double iyy_val = generator.Iyy * i_conv; double izz_val = generator.Izz * i_conv;
-                    if (prof.IsDoubleProfile) { currentA *= 2; iyy_val *= 2; izz_val *= 2; }
-                    if (prof.GrossArea > 0) { currentA = prof.GrossArea * 1e-6; iyy_val = prof.GrossIx * 1e-12; izz_val = prof.GrossIy * 1e-12; }
-                    double alphaRad = ln.Orientation * Math.PI / 180.0;
-                    currentI = iyy_val * Math.Pow(Math.Cos(alphaRad), 2) + izz_val * Math.Pow(Math.Sin(alphaRad), 2);
-                }
-            }
-            if (currentI <= 0) currentI = 1e-5; if (currentA <= 0) currentA = 0.01;
+            double currentI = GetEffectiveI(ln, L, out double currentA);
 
             double E = FemSolver.E;
             double baseK = 3.0 * E * currentI / L;

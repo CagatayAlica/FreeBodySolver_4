@@ -36,7 +36,8 @@ namespace FreeBodySolver.Solver
             var profileProps = new Dictionary<string, (double A, double Iyy, double Izz)>();
             SectionGenerator generator = new SectionGenerator();
 
-            foreach (var prof in profiles)
+            var usedSections = new HashSet<string>(lines.Where(l => !string.IsNullOrEmpty(l.SectionName)).Select(l => l.SectionName));
+            foreach (var prof in profiles.Where(p => usedSections.Contains(p.Name)))
             {
                 if (prof.ShapeType == "Lipped C Shape") generator.GenerateLippedC(prof.A, prof.B, prof.C, prof.t, prof.R, 2, 4, 4, 3);
                 else generator.GenerateUShape(prof.A, prof.B, prof.t, prof.R, 4, 4, 3);
@@ -52,6 +53,21 @@ namespace FreeBodySolver.Solver
                 profileProps[prof.Name] = (area_val, iyy_val, izz_val);
             }
 
+            var materialsList = MaterialDatabase.LoadMaterials();
+            var ieffFactors = new Dictionary<int, (double Strong, double Weak)>();
+            foreach (var ln in lines)
+            {
+                double fs = 1.0, fw = 1.0;
+                if (!string.IsNullOrEmpty(ln.SectionName))
+                {
+                    var profObj = profiles.FirstOrDefault(p => p.Name == ln.SectionName);
+                    var q1 = nodes[ln.A]; var q2 = nodes[ln.B];
+                    double Lt0 = Math.Sqrt((q2.X - q1.X) * (q2.X - q1.X) + (q2.Y - q1.Y) * (q2.Y - q1.Y));
+                    EffectiveInertia.GetFactors(ln, Lt0, profObj, materialsList, out fs, out fw);
+                }
+                ieffFactors[ln.Id] = (fs, fw);
+            }
+
             foreach (var ln in lines)
             {
                 var p1 = nodes[ln.A]; var p2 = nodes[ln.B];
@@ -65,8 +81,8 @@ namespace FreeBodySolver.Solver
                 if (!string.IsNullOrEmpty(ln.SectionName) && profileProps.ContainsKey(ln.SectionName))
                 {
                     currentA = profileProps[ln.SectionName].A;
-                    double currentIyy = profileProps[ln.SectionName].Iyy; // Güçlü Eksen (My)
-                    double currentIzz = profileProps[ln.SectionName].Izz; // Zayıf Eksen (Mz)
+                    double currentIyy = profileProps[ln.SectionName].Iyy * ieffFactors[ln.Id].Strong; // Güçlü Eksen (My)
+                    double currentIzz = profileProps[ln.SectionName].Izz * ieffFactors[ln.Id].Weak; // Zayıf Eksen (Mz)
 
                     double alphaRad = ln.Orientation * Math.PI / 180.0;
                     currentI = currentIyy * Math.Pow(Math.Cos(alphaRad), 2) + currentIzz * Math.Pow(Math.Sin(alphaRad), 2);
@@ -156,6 +172,22 @@ namespace FreeBodySolver.Solver
             allCombos.Add(new LoadCombo("LRFD 7: 0.9D + 1.0W_suc",
                 new Dictionary<string, double> { { "Dead Load", 0.9 }, { "WindLoadSuction", 1.0 } }));
 
+            allCombos.Add(new LoadCombo("LRFD 8: 1.2D + 1.6Lr + 1.0L",
+                new Dictionary<string, double> { { "Dead Load", 1.2 }, { "Roof Live Load", 1.6 }, { "Live Load", 1.0 } }));
+
+            allCombos.Add(new LoadCombo("LRFD 9: 1.2D + 1.0W_pres + 1.0L + 0.5Lr",
+                new Dictionary<string, double> { { "Dead Load", 1.2 }, { "WindLoadPressure", 1.0 }, { "Live Load", 1.0 }, { "Roof Live Load", 0.5 } }));
+
+            allCombos.Add(new LoadCombo("LRFD 10: 1.2D + 1.0W_suc + 1.0L + 0.5Lr",
+                new Dictionary<string, double> { { "Dead Load", 1.2 }, { "WindLoadSuction", 1.0 }, { "Live Load", 1.0 }, { "Roof Live Load", 0.5 } }));
+
+            var liveGroups = uniqueGroups.Where(u => u == "Live Load" || u.StartsWith("Live Load ")).ToList();
+            foreach (var cb in allCombos)
+            {
+                if (cb.Name.StartsWith("Basic:") || !cb.Factors.TryGetValue("Live Load", out double lf)) continue;
+                foreach (var lg in liveGroups) if (!cb.Factors.ContainsKey(lg)) cb.Factors[lg] = lf;
+            }
+
             foreach (var cb in allCombos.ToList())
                 if (cb.Factors.ContainsKey("Dead Load") && !cb.Factors.ContainsKey("Self")) cb.Factors["Self"] = cb.Factors["Dead Load"];
 
@@ -185,8 +217,8 @@ namespace FreeBodySolver.Solver
                             double currentI = I;
                             if (!string.IsNullOrEmpty(ln.SectionName) && profileProps.ContainsKey(ln.SectionName))
                             {
-                                double currentIyy = profileProps[ln.SectionName].Iyy;
-                                double currentIzz = profileProps[ln.SectionName].Izz;
+                                double currentIyy = profileProps[ln.SectionName].Iyy * ieffFactors[ln.Id].Strong;
+                                double currentIzz = profileProps[ln.SectionName].Izz * ieffFactors[ln.Id].Weak;
                                 double alphaRad = ln.Orientation * Math.PI / 180.0;
                                 currentI = currentIyy * Math.Pow(Math.Cos(alphaRad), 2) + currentIzz * Math.Pow(Math.Sin(alphaRad), 2);
                             }
