@@ -79,6 +79,7 @@ namespace FreeBodySolver.UI
             pictureBox1.BorderStyle = BorderStyle.FixedSingle;
             pictureBox1.Paint += PictureBox1_Paint;
             pictureBox1.Resize += (s, e) => pictureBox1.Invalidate();
+            chkLy.CheckedChanged += (s, e) => txtLy.Enabled = !chkLy.Checked; chkLz.CheckedChanged += (s, e) => txtLz.Enabled = !chkLz.Checked; chkLt.CheckedChanged += (s, e) => txtLt.Enabled = !chkLt.Checked; chkLtBot.CheckedChanged += (s, e) => txtLtBot.Enabled = !chkLtBot.Checked;
             foreach (var tb in new[] { txtLy, txtLz, txtKy, txtKz, txtLt, txtKt, txtLtBot, txtKtBot })
             {
                 tb.Leave += (s, e) =>
@@ -90,6 +91,11 @@ namespace FreeBodySolver.UI
                 };
             }
         }
+
+        public CheckBox ChkLy { get { return chkLy; } }
+        public CheckBox ChkLz { get { return chkLz; } }
+        public CheckBox ChkLt { get { return chkLt; } }
+        public CheckBox ChkLtBot { get { return chkLtBot; } }
 
         public BucklingParametersForm(string lenUnit) : this()
         {

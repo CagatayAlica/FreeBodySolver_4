@@ -49,4 +49,65 @@ namespace FreeBodySolver.Models
             LtBot = lt; KtBot = kt;
         }
     }
+
+    public class DeflectionGroup
+    {
+        public string Name { get; set; }
+        public int StartNode { get; set; }
+        public int EndNode { get; set; }
+        public List<int> InternalNodes { get; set; } = new List<int>();
+        public bool Gravity { get; set; } = true;
+        public bool UseRatio { get; set; } = true;
+        public double Limit { get; set; } = 360;
+        public string ServiceCombo { get; set; }
+        public double? DimOffset { get; set; }
+
+        public DeflectionGroup Clone()
+        {
+            var c = (DeflectionGroup)MemberwiseClone();
+            c.InternalNodes = new List<int>(InternalNodes ?? new List<int>());
+            return c;
+        }
+
+        public IEnumerable<int> AllNodes { get { return new[] { StartNode }.Concat(InternalNodes).Concat(new[] { EndNode }); } }
+
+        public bool IsValid(Dictionary<int, System.Drawing.PointF> nodes)
+        {
+            return StartNode != EndNode && Span(nodes) > 1e-9;
+        }
+
+        public double Span(Dictionary<int, System.Drawing.PointF> nodes)
+        {
+            if (!nodes.ContainsKey(StartNode) || !nodes.ContainsKey(EndNode)) return 0;
+            var a = nodes[StartNode]; var b = nodes[EndNode];
+            return Math.Sqrt((b.X - a.X) * (b.X - a.X) + (b.Y - a.Y) * (b.Y - a.Y));
+        }
+
+        public double AllowableDeflection(Dictionary<int, System.Drawing.PointF> nodes, double lenToDefl)
+        {
+            if (Limit <= 0) return 0;
+            return UseRatio ? Span(nodes) * lenToDefl / Limit : Limit;
+        }
+
+        public void RefreshInternalNodes(Dictionary<int, System.Drawing.PointF> nodes)
+        {
+            InternalNodes = new List<int>();
+            if (!IsValid(nodes)) return;
+            var a = nodes[StartNode]; var b = nodes[EndNode];
+            double dx = b.X - a.X, dy = b.Y - a.Y, L = Math.Sqrt(dx * dx + dy * dy);
+            double tol = Math.Max(1e-4, L * 1e-4);
+            var list = new List<KeyValuePair<int, double>>();
+            foreach (var kv in nodes)
+            {
+                if (kv.Key == StartNode || kv.Key == EndNode) continue;
+                double px = kv.Value.X - a.X, py = kv.Value.Y - a.Y;
+                double t = (px * dx + py * dy) / (L * L);
+                double dist = Math.Abs(px * dy - py * dx) / L;
+                if (t > 1e-6 && t < 1 - 1e-6 && dist <= tol) list.Add(new KeyValuePair<int, double>(kv.Key, t));
+            }
+            InternalNodes = list.OrderBy(k => k.Value).Select(k => k.Key).ToList();
+        }
+
+        public override string ToString() { return Name; }
+    }
 }

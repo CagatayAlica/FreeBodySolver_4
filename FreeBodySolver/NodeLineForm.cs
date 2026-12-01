@@ -59,6 +59,7 @@ namespace FreeBodySolver
 			InitializeComponent();
 			CreateDimButtons();
 			CreateModalButton();
+			CreateDeflectionButton();
 
 			cmbUnitSystem.SelectedIndexChanged -= CmbUnitSystem_SelectedIndexChanged;
 			cmbUnitSystem.SelectedIndex = 0;
@@ -169,11 +170,13 @@ namespace FreeBodySolver
                 LineLoads = this.lineLoads.ToDictionary(k => k.Key, v => v.Value.Select(ld => new LoadEntry(ld.Value, ld.Group, ld.Dir, ld.AddToMass)).ToList()),
                 NextLineId = this.nextLineId,
                 IsImperial = FemSolver.IsImperial,
-                Dims = this.manualDims.Select(d => new DimSnapshot { A = d.A, B = d.B, Kind = (int)d.Kind, X = d.Offset.X, Y = d.Offset.Y }).ToList()
+                Dims = this.manualDims.Select(d => new DimSnapshot { A = d.A, B = d.B, Kind = (int)d.Kind, X = d.Offset.X, Y = d.Offset.Y }).ToList(),
+                DeflGroups = this.deflectionGroups.Select(dg => dg.Clone()).ToList()
             };
         }
 
         private void SaveState() { undoStack.Push(CreateSnapshot()); redoStack.Clear(); UpdateUndoRedoButtons(); SetAnalyzedState(false); }
+        private void SaveViewState() { undoStack.Push(CreateSnapshot()); redoStack.Clear(); UpdateUndoRedoButtons(); }
         private void RestoreSnapshot(ModelSnapshot snap)
         {
             this.nodes = snap.Nodes.ToDictionary(k => k.Key, v => new PointF(v.Value.X, v.Value.Y));
@@ -194,6 +197,9 @@ namespace FreeBodySolver
             manualDims.Clear();
             if (snap.Dims != null) foreach (var ds in snap.Dims) manualDims.Add(new ManualDim { A = ds.A, B = ds.B, Kind = (DimKind)ds.Kind, Offset = new PointF(ds.X, ds.Y) });
             selectedDims.Clear(); dimDragging = false;
+            deflectionGroups.Clear();
+            if (snap.DeflGroups != null) deflectionGroups.AddRange(snap.DeflGroups.Select(dg => dg.Clone()));
+            selectedDefl = null; deflDragging = false; deflDimHits.Clear();
             selectedNodeIds.Clear(); selectedLineIds.Clear();
             RefreshLists(); canvas.Invalidate(); UpdateUndoRedoButtons(); SetAnalyzedState(false);
         }
@@ -384,6 +390,8 @@ namespace FreeBodySolver
 
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
         {
+            if (deflAddMode && keyData == Keys.Escape) { SetDeflAddMode(false); return true; }
+            if (!deflAddMode && selectedDefl != null && keyData == Keys.Delete && canvas.Focused) { SaveViewState(); deflectionGroups.Remove(selectedDefl); selectedDefl = null; canvas.Invalidate(); return true; }
             if (dimMode != null && keyData == Keys.Escape) { CancelDimMode(); return true; }
             if (dimMode == null && selectedDims.Count > 0 && keyData == Keys.Delete && canvas.Focused) { DeleteSelectedDim(); return true; }
             if (addNodeOnLineMode && canvas.Focused)
@@ -646,6 +654,189 @@ namespace FreeBodySolver
             b.BringToFront();
         }
 
+        private readonly List<DeflectionGroup> deflectionGroups = new List<DeflectionGroup>();
+
+        private Button btnDeflAdd;
+        private bool deflAddMode;
+        private int deflFirst = -1, deflHoverNode = -1;
+        private Point deflMouse;
+
+        private List<string> GetDeflComboNames()
+        {
+            var names = new List<string>();
+            if (FemSolver.LastSolvedCombos != null) names.AddRange(FemSolver.LastSolvedCombos.Keys);
+            foreach (var grp in nodeLoads.Values.Concat(lineLoads.Values).SelectMany(l => l).Select(l => l.Group).Where(g => !string.IsNullOrEmpty(g)).Distinct())
+                names.Add("Basic: " + grp);
+            return names.Distinct().ToList();
+        }
+
+        private void OpenDeflectionGroupsForm()
+        {
+            deflDragging = false;
+            try
+            {
+                using (var frm = new DeflectionGroupsForm(deflectionGroups, nodes, () => selectedNodeIds.ToList(), GetDeflComboNames()))
+                {
+                    var before = CreateSnapshot();
+                    frm.Applied += () => { undoStack.Push(before); redoStack.Clear(); UpdateUndoRedoButtons(); before = CreateSnapshot(); selectedDefl = null; deflDimHits.Clear(); canvas.Invalidate(); };
+                    frm.ShowDialog(this);
+                }
+            }
+            catch (Exception ex) { MessageBox.Show(ex.ToString(), "Deflection Groups", MessageBoxButtons.OK, MessageBoxIcon.Error); }
+            canvas.Invalidate();
+        }
+
+        private void SetDeflAddMode(bool on)
+        {
+            deflAddMode = on; deflFirst = -1; deflHoverNode = -1;
+            if (on) { CancelDimMode(); addLineMode = false; addLineFirstNode = -1; SetAddNodeOnLineMode(false); statusLabel.Text = "Deflection: ilk node'u secin (ESC / sag tik: iptal)."; canvas.Focus(); }
+            if (btnDeflAdd != null) btnDeflAdd.BackColor = on ? Color.Gold : Color.LightSteelBlue;
+            canvas.Invalidate();
+        }
+
+        private void HandleDeflClick(MouseEventArgs e)
+        {
+            if (e.Button == MouseButtons.Right) { SetDeflAddMode(false); return; }
+            if (e.Button != MouseButtons.Left) return;
+            int h = FindNodeAt(e.Location);
+            if (h < 0) return;
+            if (deflFirst < 0) { deflFirst = h; statusLabel.Text = "Deflection: ikinci node'u secin."; canvas.Invalidate(); return; }
+            if (h == deflFirst) return;
+            int s0 = deflFirst, e0 = h;
+            var a = nodes[s0]; var b = nodes[e0];
+            if (a.X > b.X || (Math.Abs(a.X - b.X) < 1e-9 && a.Y > b.Y)) { s0 = h; e0 = deflFirst; }
+            int n = deflectionGroups.Count + 1;
+            while (deflectionGroups.Any(x => x.Name == "DG" + n)) n++;
+            var grp = new DeflectionGroup { Name = "DG" + n, StartNode = s0, EndNode = e0, ServiceCombo = GetDeflComboNames().FirstOrDefault(x => x.StartsWith("Basic:")) ?? "" };
+            grp.RefreshInternalNodes(nodes);
+            SaveViewState();
+            deflectionGroups.Add(grp);
+            deflFirst = -1;
+            statusLabel.Text = $"{grp.Name} eklendi. Yeni grup icin ilk node'u secin (ESC: cikis).";
+            canvas.Invalidate();
+        }
+
+        private void DrawDeflPreview(Graphics g)
+        {
+            if (!deflAddMode) return;
+            using (var red = new Pen(Color.Red, 2f))
+            {
+                foreach (int id in new[] { deflHoverNode, deflFirst })
+                {
+                    if (id < 0 || !nodes.ContainsKey(id)) continue;
+                    var p = WorldToPixel(nodes[id]); float r = NodeRadius + 5f;
+                    g.DrawEllipse(red, p.X - r, p.Y - r, r * 2, r * 2);
+                }
+            }
+            if (deflFirst >= 0 && nodes.ContainsKey(deflFirst))
+            {
+                var f = WorldToPixel(nodes[deflFirst]);
+                PointF t = deflHoverNode >= 0 && nodes.ContainsKey(deflHoverNode) ? WorldToPixel(nodes[deflHoverNode]) : (PointF)deflMouse;
+                using (var pen = new Pen(Color.MediumBlue, 1.5f) { DashStyle = System.Drawing.Drawing2D.DashStyle.Dash })
+                    g.DrawLine(pen, f, t);
+            }
+        }
+
+        private void CreateDeflectionButton()
+        {
+            var b = new Button { Text = "DEFLECTION GROUP", Location = new Point(1110, 116), Size = new Size(128, 25), BackColor = Color.LightSteelBlue, Font = new Font("Microsoft Sans Serif", 8.25F, FontStyle.Bold), UseVisualStyleBackColor = false };
+            btnDeflAdd = b;
+            b.Click += (s, e) => SetDeflAddMode(!deflAddMode);
+            topPanel.Controls.Add(b);
+            b.BringToFront();
+            chkShowDeflGroups = new CheckBox { Text = "Deflection Groups", AutoSize = true, Checked = true, Location = new Point(15, 178) };
+            chkShowDeflGroups.CheckedChanged += ChkDisplayOption_CheckedChanged;
+            groupBox1.Height = Math.Max(groupBox1.Height, 205);
+            groupBox1.Controls.Add(chkShowDeflGroups);
+        }
+
+        private CheckBox chkShowDeflGroups;
+
+        private void DrawDeflectionGroups(Graphics g)
+        {
+            if (chkShowDeflGroups == null || !chkShowDeflGroups.Checked) return;
+            string unitStr = FemSolver.IsImperial ? "ft" : "m";
+            string dUnit = FemSolver.IsImperial ? "in" : "mm";
+            var placedDefl = new List<KeyValuePair<PointF, PointF>>();
+            foreach (var grp in deflectionGroups)
+            {
+                grp.RefreshInternalNodes(nodes);
+                if (!grp.IsValid(nodes)) continue;
+                var p1 = WorldToPixel(nodes[grp.StartNode]); var p2 = WorldToPixel(nodes[grp.EndNode]);
+                float dx = p2.X - p1.X, dy = p2.Y - p1.Y, L = (float)Math.Sqrt(dx * dx + dy * dy);
+                if (L < 10f) continue;
+                float nx = dy / L, ny = -dx / L;
+                if (ny > 0) { nx = -nx; ny = -ny; }
+                float ux = dx / L, uy = dy / L;
+                Func<PointF, float> proj = q => (q.X - p1.X) * nx + (q.Y - p1.Y) * ny;
+                Func<PointF, float> along = q => (q.X - p1.X) * ux + (q.Y - p1.Y) * uy;
+                float off = 0f;
+                foreach (var kv in nodes) off = Math.Max(off, proj(WorldToPixel(kv.Value)));
+                off += 50f;
+                bool moved = grp.DimOffset == null; int guard = 0;
+                if (grp.DimOffset != null) off = (float)(grp.DimOffset.Value * zoom);
+                while (moved && guard++ < 50)
+                {
+                    moved = false;
+                    var segs = new List<KeyValuePair<PointF, PointF>>();
+                    foreach (var md in manualDims)
+                    {
+                        if (!nodes.ContainsKey(md.A) || !nodes.ContainsKey(md.B)) continue;
+                        GetDimLine(nodes[md.A], nodes[md.B], WorldToPixel(md.Offset), md.Kind, out PointF m1, out PointF m2);
+                        segs.Add(new KeyValuePair<PointF, PointF>(m1, m2));
+                    }
+                    segs.AddRange(placedDefl);
+                    foreach (var s in segs)
+                    {
+                        float a1 = along(s.Key), a2 = along(s.Value);
+                        if (Math.Max(a1, a2) < -10f || Math.Min(a1, a2) > L + 10f) continue;
+                        float o1 = proj(s.Key), o2 = proj(s.Value);
+                        if (Math.Max(o1, o2) > off - 25f && Math.Min(o1, o2) < off + 25f) { off = Math.Max(o1, o2) + 35f; moved = true; }
+                    }
+                }
+                PointF d1 = new PointF(p1.X + nx * off, p1.Y + ny * off), d2 = new PointF(p2.X + nx * off, p2.Y + ny * off);
+                placedDefl.Add(new KeyValuePair<PointF, PointF>(d1, d2));
+                deflDimHits[grp] = new[] { d1, d2, p1, new PointF(nx, ny) };
+                Color dc = grp == selectedDefl ? Color.Red : Color.MediumBlue;
+                using (var pen = new Pen(dc, 1.2f) { DashStyle = System.Drawing.Drawing2D.DashStyle.Dash })
+                {
+                    g.DrawLine(pen, p1.X + nx * 8f, p1.Y + ny * 8f, d1.X + nx * 5f, d1.Y + ny * 5f);
+                    g.DrawLine(pen, p2.X + nx * 8f, p2.Y + ny * 8f, d2.X + nx * 5f, d2.Y + ny * 5f);
+                }
+                using (var pen = new Pen(dc, 1.5f))
+                {
+                    g.DrawLine(pen, d1, d2);
+                    foreach (int id in grp.AllNodes)
+                    {
+                        var p = WorldToPixel(nodes[id]);
+                        float t = ((p.X - p1.X) * dx + (p.Y - p1.Y) * dy) / (L * L);
+                        var q = new PointF(d1.X + dx * t, d1.Y + dy * t);
+                        g.DrawLine(pen, q.X - 4f, q.Y + 4f, q.X + 4f, q.Y - 4f);
+                    }
+                }
+                double allow = grp.AllowableDeflection(nodes, FemSolver.IsImperial ? 12.0 : 1000.0);
+                string lim = grp.UseRatio ? "L/" + grp.Limit.ToString("0.##") : grp.Limit.ToString("0.##") + " " + dUnit;
+                string txt = $"{grp.Name}: {grp.Span(nodes):0.##} {unitStr} | {lim} = {allow:0.##} {dUnit} | {(grp.Gravity ? "Gravity" : "Normal")}";
+                var sz = g.MeasureString(txt, this.Font);
+                var mid = new PointF((d1.X + d2.X) / 2f + nx * (sz.Height / 2f + 2f), (d1.Y + d2.Y) / 2f + ny * (sz.Height / 2f + 2f));
+                using (var bg = new SolidBrush(Color.FromArgb(220, Color.White)))
+                    g.FillRectangle(bg, mid.X - sz.Width / 2f - 1f, mid.Y - sz.Height / 2f - 1f, sz.Width + 2f, sz.Height + 2f);
+                g.DrawString(txt, this.Font, grp == selectedDefl ? Brushes.Red : Brushes.MediumBlue, mid.X - sz.Width / 2f, mid.Y - sz.Height / 2f);
+            }
+        }
+
+        private readonly Dictionary<DeflectionGroup, PointF[]> deflDimHits = new Dictionary<DeflectionGroup, PointF[]>();
+        private DeflectionGroup selectedDefl;
+        private bool deflDragging;
+
+        private DeflectionGroup FindDeflDimAt(Point pt)
+        {
+            if (chkShowDeflGroups == null || !chkShowDeflGroups.Checked) return null;
+            foreach (var kv in deflDimHits)
+                if (deflectionGroups.Contains(kv.Key) && DistancePointToSegment(pt, kv.Value[0], kv.Value[1]) <= 6f) return kv.Key;
+            return null;
+        }
+
         private void BtnModal_Click(object sender, EventArgs e)
         {
             if (nodes.Count < 2 || lines.Count == 0) { MessageBox.Show("Modal analiz için en az 2 node ve 1 çizgi gereklidir.", "Uyarı", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
@@ -763,7 +954,7 @@ namespace FreeBodySolver
                 var profileProps = SectionDatabase.LoadProfiles().ToDictionary(p => p.Name, p => p);
                 AnalysisResultCache.Current = BuildAnalysisResultSet(results, nodeMap, effLoads);
 
-                using (var frm = new DesignCheckForm(nodes, lines, results, profileProps, effLoads, nodeMap) { NodeLoads = nodeLoads })
+                using (var frm = new DesignCheckForm(nodes, lines, results, profileProps, effLoads, nodeMap) { NodeLoads = nodeLoads, DeflectionGroups = deflectionGroups })
                 {
                     frm.ShowDialog(this);
                 }
@@ -834,7 +1025,8 @@ namespace FreeBodySolver
 
         private void SavePreferences()
         {
-            try { File.WriteAllText("diagram_settings.txt", $"{chkShowNodeIds.Checked};{chkShowLineIds.Checked};{chkShowMinMax.Checked};{chkShowDimensions.Checked};{chkShowSectionInfo.Checked};{chkShowBuckling.Checked};{chkShowUniformLoads.Checked};{chkShowNodalLoads.Checked}"); } catch { }
+            bool showDefl = chkShowDeflGroups == null || chkShowDeflGroups.Checked;
+            try { File.WriteAllText("diagram_settings.txt", $"{chkShowNodeIds.Checked};{chkShowLineIds.Checked};{chkShowMinMax.Checked};{chkShowDimensions.Checked};{chkShowSectionInfo.Checked};{chkShowBuckling.Checked};{chkShowUniformLoads.Checked};{chkShowNodalLoads.Checked};{showDefl}"); } catch { }
         }
 
         private void LoadPreferences()
@@ -864,6 +1056,7 @@ namespace FreeBodySolver
                     }
                     if (parts.Length >= 7) chkShowUniformLoads.Checked = bool.Parse(parts[6]);
                     if (parts.Length >= 8) chkShowNodalLoads.Checked = bool.Parse(parts[7]);
+                    if (parts.Length >= 9 && chkShowDeflGroups != null) chkShowDeflGroups.Checked = bool.Parse(parts[8]);
                 }
             }
             catch { }
@@ -921,6 +1114,13 @@ namespace FreeBodySolver
                     sw.WriteLine("[NODELOADS]"); foreach (var kv in nodeLoads) foreach (var ld in kv.Value) sw.WriteLine($"{kv.Key};{ld.Value.ToString(CultureInfo.InvariantCulture)};{ld.Group};{ld.Dir.ToString()};{(ld.AddToMass ? 1 : 0)}");
                     sw.WriteLine("[LINELOADS]"); foreach (var kv in lineLoads) foreach (var ld in kv.Value) sw.WriteLine($"{kv.Key};{ld.Value.ToString(CultureInfo.InvariantCulture)};{ld.Group};{ld.Dir.ToString()};{(ld.AddToMass ? 1 : 0)}");
                     sw.WriteLine("[DIMS]"); foreach (var d in manualDims) sw.WriteLine($"{d.A};{d.B};{(int)d.Kind};{d.Offset.X.ToString("R", CultureInfo.InvariantCulture)};{d.Offset.Y.ToString("R", CultureInfo.InvariantCulture)}");
+                    sw.WriteLine("[DEFLGROUPS]");
+                    foreach (var dg in deflectionGroups)
+                    {
+                        string off = dg.DimOffset.HasValue ? dg.DimOffset.Value.ToString("R", CultureInfo.InvariantCulture) : "";
+                        string nm = (dg.Name ?? "").Replace(";", ",");
+                        sw.WriteLine($"{dg.StartNode};{dg.EndNode};{(dg.Gravity ? 1 : 0)};{(dg.UseRatio ? 1 : 0)};{dg.Limit.ToString("R", CultureInfo.InvariantCulture)};{off};{nm};{dg.ServiceCombo ?? ""}");
+                    }
                 }
                 statusLabel.Text = $"Model kaydedildi: {filePath}";
             }
@@ -948,8 +1148,9 @@ namespace FreeBodySolver
                     try
                     {
                         SaveState();
-                        nodes.Clear(); lines.Clear(); supports.Clear(); nodeLoads.Clear(); lineLoads.Clear(); manualDims.Clear(); CancelDimMode();
-                        selectedNodeIds.Clear(); selectedLineIds.Clear();
+                        lineLoads.Clear(); manualDims.Clear(); CancelDimMode();
+                        deflectionGroups.Clear(); selectedDefl = null; deflDragging = false; deflDimHits.Clear(); SetDeflAddMode(false);
+                        selectedNodeIds.Clear();
                         string currentSection = ""; int skippedLoads = 0;
                         using (StreamReader sr = new StreamReader(ofd.FileName))
                         {
@@ -986,6 +1187,15 @@ namespace FreeBodySolver
                                     loadedLine.LtBot = hasBot ? ltBot : lt; loadedLine.KtBot = hasBot ? ktBot : kt;
                                     lines.Add(loadedLine);
                                 }
+                                else if (currentSection == "[DEFLGROUPS]")
+                                {
+                                    if (parts.Length >= 8)
+                                    {
+                                        var dg = new DeflectionGroup { StartNode = int.Parse(parts[0]), EndNode = int.Parse(parts[1]), Gravity = parts[2] == "1", UseRatio = parts[3] == "1", Limit = double.Parse(parts[4], CultureInfo.InvariantCulture), Name = parts[6], ServiceCombo = string.Join(";", parts.Skip(7)) };
+                                        if (double.TryParse(parts[5], NumberStyles.Any, CultureInfo.InvariantCulture, out double off)) dg.DimOffset = off;
+                                        deflectionGroups.Add(dg);
+                                    }
+                                }
                                 else if (currentSection == "[DIMS]") { if (parts.Length >= 5) manualDims.Add(new ManualDim { A = int.Parse(parts[0]), B = int.Parse(parts[1]), Kind = (DimKind)int.Parse(parts[2]), Offset = new PointF(float.Parse(parts[3], CultureInfo.InvariantCulture), float.Parse(parts[4], CultureInfo.InvariantCulture)) }); }
                                 else if (currentSection == "[SUPPORTS]")
                                 {
@@ -1015,6 +1225,7 @@ namespace FreeBodySolver
                         }
                         if (skippedLoads > 0) MessageBox.Show(skippedLoads + " adet duzlem disi (Lokal Y) yuk desteklenmedigi icin yuklenmedi.", "Uyari", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                         currentFilePath = ofd.FileName; nextLineId = lines.Count > 0 ? lines.Max(l => l.Id) + 1 : 1;
+                        foreach (var dg in deflectionGroups) dg.RefreshInternalNodes(nodes);
                         InvalidateProfileCache();
                         RefreshLists(); ZoomExtent();
                     }
@@ -1077,6 +1288,7 @@ namespace FreeBodySolver
             var pt = e.Location;
             if (e.Button == MouseButtons.Middle) { isPanning = true; lastPanPoint = e.Location; canvas.Cursor = Cursors.Hand; return; }
             if (dimMode != null) { HandleDimClick(e); return; }
+            if (deflAddMode) { HandleDeflClick(e); return; }
             if (addNodeOnLineMode) { if (e.Button == MouseButtons.Right) SetAddNodeOnLineMode(false); return; }
             int nodeHit = FindNodeAt(pt); int lineHit = FindLineAt(pt);
 
@@ -1110,6 +1322,25 @@ namespace FreeBodySolver
 
             if (e.Button == MouseButtons.Left || e.Button == MouseButtons.Right)
             {
+                var deflHit = nodeHit < 0 ? FindDeflDimAt(e.Location) : null;
+                if (deflHit != null)
+                {
+                    selectedDefl = deflHit; selectedDims.Clear();
+                    selectedNodeIds.Clear(); selectedLineIds.Clear(); SyncListSelections();
+                    if (e.Button == MouseButtons.Left && e.Clicks >= 2) { deflDragging = false; canvas.Capture = false; canvas.Invalidate(); BeginInvoke(new Action(OpenDeflectionGroupsForm)); return; }
+                    if (e.Button == MouseButtons.Left) { SaveViewState(); deflDragging = true; }
+                    else
+                    {
+                        var cms = new ContextMenuStrip();
+                        cms.Items.Add("Otomatik Konum", null, (s2, e2) => { SaveViewState(); deflHit.DimOffset = null; canvas.Invalidate(); });
+                        cms.Items.Add("Duzenle...", null, (s2, e2) => OpenDeflectionGroupsForm());
+                        cms.Items.Add("Sil", null, (s2, e2) => { SaveViewState(); deflectionGroups.Remove(deflHit); selectedDefl = null; canvas.Invalidate(); });
+                        cms.Show(canvas, e.Location);
+                    }
+                    canvas.Invalidate();
+                    return;
+                }
+                if (selectedDefl != null) { selectedDefl = null; canvas.Invalidate(); }
                 int dimHit = nodeHit < 0 ? FindDimAt(e.Location) : -1;
                 if (dimHit >= 0)
                 {
@@ -1184,7 +1415,14 @@ namespace FreeBodySolver
         {
             if (isPanning) { pan = new PointF(pan.X + e.Location.X - lastPanPoint.X, pan.Y + e.Location.Y - lastPanPoint.Y); lastPanPoint = e.Location; canvas.Invalidate(); return; }
             if (isBoxSelecting) { boxCurrentPoint = e.Location; canvas.Invalidate(); return; }
+            if (deflDragging && selectedDefl != null && deflDimHits.TryGetValue(selectedDefl, out PointF[] dh))
+            {
+                float o = (e.X - dh[2].X) * dh[3].X + (e.Y - dh[2].Y) * dh[3].Y;
+                selectedDefl.DimOffset = o / zoom;
+                canvas.Cursor = Cursors.SizeAll; canvas.Invalidate(); return;
+            }
             if (dimDragging && selectedDims.Count > 0) { var cur = PixelToWorld(e.Location); foreach (var sd in selectedDims) sd.Offset = new PointF(sd.Offset.X + cur.X - dimDragLast.X, sd.Offset.Y + cur.Y - dimDragLast.Y); dimDragLast = cur; canvas.Cursor = Cursors.SizeAll; canvas.Invalidate(); return; }
+            if (deflAddMode) { deflMouse = e.Location; deflHoverNode = FindNodeAt(e.Location); canvas.Cursor = Cursors.Cross; canvas.Invalidate(); return; }
             if (dimMode != null) { dimHover = e.Location; dimHoverNode = FindNodeAt(e.Location); canvas.Cursor = Cursors.Cross; canvas.Invalidate(); return; }
             if (addNodeOnLineMode) { UpdateNodeOnLineHover(e.Location); canvas.Cursor = Cursors.Cross; return; }
             if (addLineMode) { UpdateAddLineHover(e.Location); return; }
@@ -1194,6 +1432,7 @@ namespace FreeBodySolver
         private void Canvas_MouseUp(object sender, MouseEventArgs e)
         {
             if (isPanning && e.Button == MouseButtons.Middle) { isPanning = false; canvas.Cursor = Cursors.Default; }
+            if (deflDragging) { deflDragging = false; canvas.Cursor = Cursors.Cross; }
             if (dimDragging) { dimDragging = false; canvas.Cursor = Cursors.Cross; }
             if (isBoxSelecting)
             {
@@ -1904,6 +2143,8 @@ namespace FreeBodySolver
                 }
             }
 
+            DrawDeflectionGroups(g);
+
             // --- NOKTALARIN VE MESNETLERİN ÇİZİMİ ---
             foreach (var kv in nodes)
             {
@@ -1981,6 +2222,7 @@ namespace FreeBodySolver
             }
 
             DrawManualDims(g);
+            DrawDeflPreview(g);
 
             // Seçim Kutusu
             if (isBoxSelecting)
@@ -2265,6 +2507,7 @@ namespace FreeBodySolver
                     txtKt.Text = firstL.Kt.ToString("0.0000", CultureInfo.InvariantCulture);
                     txtLtBot.Text = defL(firstL.LtBot).ToString("0.0000", CultureInfo.InvariantCulture);
                     txtKtBot.Text = firstL.KtBot.ToString("0.0000", CultureInfo.InvariantCulture);
+                    bool initLy = firstL.Ly < 0, initLz = firstL.Lz < 0, initLt = firstL.Lt < 0, initLtBot = firstL.LtBot < 0; f.ChkLy.Checked = initLy; f.ChkLz.Checked = initLz; f.ChkLt.Checked = initLt; f.ChkLtBot.Checked = initLtBot;
                     var initTxt = new System.Collections.Generic.Dictionary<TextBox, string> { { txtLy, txtLy.Text }, { txtLz, txtLz.Text }, { txtLt, txtLt.Text }, { txtKy, txtKy.Text }, { txtKz, txtKz.Text }, { txtKt, txtKt.Text }, { txtLtBot, txtLtBot.Text }, { txtKtBot, txtKtBot.Text } };
 
                     if (f.ShowDialog(this) == DialogResult.OK)
@@ -2282,13 +2525,13 @@ namespace FreeBodySolver
                                 double.TryParse(txtCrlMz.Text.Replace(',', '.'), NumberStyles.Any, CultureInfo.InvariantCulture, out double crlMz); ln.Lf_crl_Mz = crlMz;
                                 double.TryParse(txtCrdMz.Text.Replace(',', '.'), NumberStyles.Any, CultureInfo.InvariantCulture, out double crdMz); ln.Lf_crd_Mz = crdMz;
 
-                                if (initTxt[txtLy] != txtLy.Text) { double.TryParse(txtLy.Text.Replace(',', '.'), NumberStyles.Any, CultureInfo.InvariantCulture, out double ly); ln.Ly = ly; }
-                                if (initTxt[txtLz] != txtLz.Text) { double.TryParse(txtLz.Text.Replace(',', '.'), NumberStyles.Any, CultureInfo.InvariantCulture, out double lz); ln.Lz = lz; }
-                                if (initTxt[txtLt] != txtLt.Text) { double.TryParse(txtLt.Text.Replace(',', '.'), NumberStyles.Any, CultureInfo.InvariantCulture, out double lt); ln.Lt = lt; }
+                                if (f.ChkLy.Checked) ln.Ly = -1; else if (initLy || initTxt[txtLy] != txtLy.Text) { double.TryParse(txtLy.Text.Replace(',', '.'), NumberStyles.Any, CultureInfo.InvariantCulture, out double ly); ln.Ly = ly; }
+                                if (f.ChkLz.Checked) ln.Lz = -1; else if (initLz || initTxt[txtLz] != txtLz.Text) { double.TryParse(txtLz.Text.Replace(',', '.'), NumberStyles.Any, CultureInfo.InvariantCulture, out double lz); ln.Lz = lz; }
+                                if (f.ChkLt.Checked) ln.Lt = -1; else if (initLt || initTxt[txtLt] != txtLt.Text) { double.TryParse(txtLt.Text.Replace(',', '.'), NumberStyles.Any, CultureInfo.InvariantCulture, out double lt); ln.Lt = lt; }
                                 if (initTxt[txtKy] != txtKy.Text) { double.TryParse(txtKy.Text.Replace(',', '.'), NumberStyles.Any, CultureInfo.InvariantCulture, out double ky); ln.Ky = ky; }
                                 if (initTxt[txtKz] != txtKz.Text) { double.TryParse(txtKz.Text.Replace(',', '.'), NumberStyles.Any, CultureInfo.InvariantCulture, out double kz); ln.Kz = kz; }
                                 if (initTxt[txtKt] != txtKt.Text) { double.TryParse(txtKt.Text.Replace(',', '.'), NumberStyles.Any, CultureInfo.InvariantCulture, out double kt); ln.Kt = kt; }
-                                if (initTxt[txtLtBot] != txtLtBot.Text) { double.TryParse(txtLtBot.Text.Replace(',', '.'), NumberStyles.Any, CultureInfo.InvariantCulture, out double ltBot); ln.LtBot = ltBot; }
+                                if (f.ChkLtBot.Checked) ln.LtBot = -1; else if (initLtBot || initTxt[txtLtBot] != txtLtBot.Text) { double.TryParse(txtLtBot.Text.Replace(',', '.'), NumberStyles.Any, CultureInfo.InvariantCulture, out double ltBot); ln.LtBot = ltBot; }
                                 if (initTxt[txtKtBot] != txtKtBot.Text) { double.TryParse(txtKtBot.Text.Replace(',', '.'), NumberStyles.Any, CultureInfo.InvariantCulture, out double ktBot); ln.KtBot = ktBot; }
                             }
                         }

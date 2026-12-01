@@ -20,12 +20,16 @@
             this.grpGlob = new System.Windows.Forms.GroupBox();
             this.lblLy = new System.Windows.Forms.Label();
             this.txtLy = new System.Windows.Forms.TextBox();
+            this.chkLy = new System.Windows.Forms.CheckBox();
             this.lblLz = new System.Windows.Forms.Label();
             this.txtLz = new System.Windows.Forms.TextBox();
+            this.chkLz = new System.Windows.Forms.CheckBox();
             this.lblKy = new System.Windows.Forms.Label();
             this.txtKy = new System.Windows.Forms.TextBox();
             this.lblKz = new System.Windows.Forms.Label();
             this.txtKz = new System.Windows.Forms.TextBox();
+            this.chkLtBot = new System.Windows.Forms.CheckBox();
+            this.chkLt = new System.Windows.Forms.CheckBox();
             this.grpLtb = new System.Windows.Forms.GroupBox();
             this.grpTop = new System.Windows.Forms.GroupBox();
             this.lblLtTop = new System.Windows.Forms.Label();
@@ -51,15 +55,17 @@
             // 
             this.grpGlob.Controls.Add(this.lblLy);
             this.grpGlob.Controls.Add(this.txtLy);
+            this.grpGlob.Controls.Add(this.chkLy);
             this.grpGlob.Controls.Add(this.lblLz);
             this.grpGlob.Controls.Add(this.txtLz);
+            this.grpGlob.Controls.Add(this.chkLz);
             this.grpGlob.Controls.Add(this.lblKy);
             this.grpGlob.Controls.Add(this.txtKy);
             this.grpGlob.Controls.Add(this.lblKz);
             this.grpGlob.Controls.Add(this.txtKz);
             this.grpGlob.Location = new System.Drawing.Point(9, 9);
             this.grpGlob.Name = "grpGlob";
-            this.grpGlob.Size = new System.Drawing.Size(371, 121);
+            this.grpGlob.Size = new System.Drawing.Size(623, 121);
             this.grpGlob.TabIndex = 0;
             this.grpGlob.TabStop = false;
             this.grpGlob.Text = "Global Buckling Values";
@@ -80,6 +86,16 @@
             this.txtLy.Size = new System.Drawing.Size(78, 20);
             this.txtLy.TabIndex = 1;
             // 
+            // chkLy
+            // 
+            this.chkLy.AutoSize = true;
+            this.chkLy.Location = new System.Drawing.Point(359, 21);
+            this.chkLy.Name = "chkLy";
+            this.chkLy.Size = new System.Drawing.Size(96, 17);
+            this.chkLy.TabIndex = 20;
+            this.chkLy.Text = "Member length";
+            this.chkLy.UseVisualStyleBackColor = true;
+            // 
             // lblLz
             // 
             this.lblLz.AutoSize = true;
@@ -95,6 +111,16 @@
             this.txtLz.Name = "txtLz";
             this.txtLz.Size = new System.Drawing.Size(78, 20);
             this.txtLz.TabIndex = 3;
+            // 
+            // chkLz
+            // 
+            this.chkLz.AutoSize = true;
+            this.chkLz.Location = new System.Drawing.Point(359, 45);
+            this.chkLz.Name = "chkLz";
+            this.chkLz.Size = new System.Drawing.Size(96, 17);
+            this.chkLz.TabIndex = 20;
+            this.chkLz.Text = "Member length";
+            this.chkLz.UseVisualStyleBackColor = true;
             // 
             // lblKy
             // 
@@ -128,13 +154,33 @@
             this.txtKz.Size = new System.Drawing.Size(78, 20);
             this.txtKz.TabIndex = 7;
             // 
+            // chkLtBot
+            // 
+            this.chkLtBot.AutoSize = true;
+            this.chkLtBot.Location = new System.Drawing.Point(208, 19);
+            this.chkLtBot.Name = "chkLtBot";
+            this.chkLtBot.Size = new System.Drawing.Size(96, 17);
+            this.chkLtBot.TabIndex = 20;
+            this.chkLtBot.Text = "Member length";
+            this.chkLtBot.UseVisualStyleBackColor = true;
+            // 
+            // chkLt
+            // 
+            this.chkLt.AutoSize = true;
+            this.chkLt.Location = new System.Drawing.Point(212, 21);
+            this.chkLt.Name = "chkLt";
+            this.chkLt.Size = new System.Drawing.Size(96, 17);
+            this.chkLt.TabIndex = 20;
+            this.chkLt.Text = "Member length";
+            this.chkLt.UseVisualStyleBackColor = true;
+            // 
             // grpLtb
             // 
             this.grpLtb.Controls.Add(this.grpTop);
             this.grpLtb.Controls.Add(this.grpBot);
             this.grpLtb.Location = new System.Drawing.Point(9, 139);
             this.grpLtb.Name = "grpLtb";
-            this.grpLtb.Size = new System.Drawing.Size(461, 95);
+            this.grpLtb.Size = new System.Drawing.Size(720, 95);
             this.grpLtb.TabIndex = 1;
             this.grpLtb.TabStop = false;
             this.grpLtb.Text = "Lateral Torsional Buckling";
@@ -143,11 +189,12 @@
             // 
             this.grpTop.Controls.Add(this.lblLtTop);
             this.grpTop.Controls.Add(this.txtLt);
+            this.grpTop.Controls.Add(this.chkLt);
             this.grpTop.Controls.Add(this.lblKtTop);
             this.grpTop.Controls.Add(this.txtKt);
             this.grpTop.Location = new System.Drawing.Point(9, 17);
             this.grpTop.Name = "grpTop";
-            this.grpTop.Size = new System.Drawing.Size(218, 69);
+            this.grpTop.Size = new System.Drawing.Size(345, 69);
             this.grpTop.TabIndex = 0;
             this.grpTop.TabStop = false;
             this.grpTop.Text = "Top Flange Values";
@@ -188,11 +235,12 @@
             // 
             this.grpBot.Controls.Add(this.lblLtBot);
             this.grpBot.Controls.Add(this.txtLtBot);
+            this.grpBot.Controls.Add(this.chkLtBot);
             this.grpBot.Controls.Add(this.lblKtBot);
             this.grpBot.Controls.Add(this.txtKtBot);
-            this.grpBot.Location = new System.Drawing.Point(233, 19);
+            this.grpBot.Location = new System.Drawing.Point(364, 17);
             this.grpBot.Name = "grpBot";
-            this.grpBot.Size = new System.Drawing.Size(218, 69);
+            this.grpBot.Size = new System.Drawing.Size(345, 69);
             this.grpBot.TabIndex = 1;
             this.grpBot.TabStop = false;
             this.grpBot.Text = "Bottom Flange Values";
@@ -233,7 +281,7 @@
             // 
             this.btnOk.BackColor = System.Drawing.Color.LightSkyBlue;
             this.btnOk.DialogResult = System.Windows.Forms.DialogResult.OK;
-            this.btnOk.Location = new System.Drawing.Point(303, 243);
+            this.btnOk.Location = new System.Drawing.Point(567, 243);
             this.btnOk.Name = "btnOk";
             this.btnOk.Size = new System.Drawing.Size(77, 24);
             this.btnOk.TabIndex = 2;
@@ -243,7 +291,7 @@
             // btnClose
             // 
             this.btnClose.DialogResult = System.Windows.Forms.DialogResult.Cancel;
-            this.btnClose.Location = new System.Drawing.Point(389, 243);
+            this.btnClose.Location = new System.Drawing.Point(653, 243);
             this.btnClose.Name = "btnClose";
             this.btnClose.Size = new System.Drawing.Size(77, 24);
             this.btnClose.TabIndex = 3;
@@ -252,7 +300,7 @@
             // 
             // pictureBox1
             // 
-            this.pictureBox1.Location = new System.Drawing.Point(386, 12);
+            this.pictureBox1.Location = new System.Drawing.Point(638, 12);
             this.pictureBox1.Name = "pictureBox1";
             this.pictureBox1.Size = new System.Drawing.Size(80, 118);
             this.pictureBox1.TabIndex = 4;
@@ -264,7 +312,7 @@
             this.AutoScaleDimensions = new System.Drawing.SizeF(6F, 13F);
             this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
             this.CancelButton = this.btnClose;
-            this.ClientSize = new System.Drawing.Size(478, 279);
+            this.ClientSize = new System.Drawing.Size(742, 279);
             this.Controls.Add(this.pictureBox1);
             this.Controls.Add(this.grpGlob);
             this.Controls.Add(this.grpLtb);
@@ -292,6 +340,10 @@
         #endregion
 
         private System.Windows.Forms.GroupBox grpGlob;
+        private System.Windows.Forms.CheckBox chkLtBot;
+        private System.Windows.Forms.CheckBox chkLt;
+        private System.Windows.Forms.CheckBox chkLz;
+        private System.Windows.Forms.CheckBox chkLy;
         private System.Windows.Forms.Label lblLy;
         private System.Windows.Forms.TextBox txtLy;
         private System.Windows.Forms.Label lblLz;

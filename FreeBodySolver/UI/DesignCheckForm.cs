@@ -41,6 +41,83 @@ namespace FreeBodySolver.UI
         private Dictionary<int, string[]> allLineDemands = new Dictionary<int, string[]>();
         private Dictionary<int, string[]> allLineCapacities = new Dictionary<int, string[]>();
         private Dictionary<int, string[]> allLineFormulas = new Dictionary<int, string[]>();
+        private Dictionary<int, bool[]> allLineServ = new Dictionary<int, bool[]>();
+        private List<DeflectionGroup> deflectionGroups;
+
+        public List<DeflectionGroup> DeflectionGroups
+        {
+            get { return deflectionGroups; }
+            set
+            {
+                deflectionGroups = value;
+                ApplyDeflectionChecks();
+                if (cmbLine != null && cmbLine.SelectedIndex >= 0) CalculateAndDisplay();
+            }
+        }
+
+        private bool IsServ(int lineId, int i)
+        {
+            bool[] f; return allLineServ.TryGetValue(lineId, out f) && i < f.Length && f[i];
+        }
+
+        private void ApplyDeflectionChecks()
+        {
+            if (deflectionGroups == null || allLineDCRs.Count == 0 || AnalysisResultCache.Current == null) return;
+            int segs = AnalysisResultCache.Current.Segments;
+            double uMult = FemSolver.IsImperial ? 12.0 : 1000.0;
+            string unit = FemSolver.IsImperial ? "in" : "mm";
+            foreach (var g in deflectionGroups)
+            {
+                if (g == null || string.IsNullOrEmpty(g.ServiceCombo) || !results.ContainsKey(g.ServiceCombo)) continue;
+                g.RefreshInternalNodes(nodes);
+                if (!g.IsValid(nodes) || !nodeMap.ContainsKey(g.StartNode) || !nodeMap.ContainsKey(g.EndNode)) continue;
+                double allow = g.AllowableDeflection(nodes, uMult);
+                if (allow <= 0) continue;
+                var gNodes = new HashSet<int>(g.AllNodes);
+                var S = nodes[g.StartNode]; var E = nodes[g.EndNode];
+                double gx = E.X - S.X, gy = E.Y - S.Y, gL = Math.Sqrt(gx * gx + gy * gy);
+                double ex = gx / gL, ey = gy / gL;
+                double dirX = g.Gravity ? 0 : -ey, dirY = g.Gravity ? 1 : ex;
+                double[] U = results[g.ServiceCombo].U;
+                double uxS = U[nodeMap[g.StartNode] * 3] * uMult, uyS = U[nodeMap[g.StartNode] * 3 + 1] * uMult;
+                double uxE = U[nodeMap[g.EndNode] * 3] * uMult, uyE = U[nodeMap[g.EndNode] * 3 + 1] * uMult;
+                foreach (var ln in lines)
+                {
+                    if (!gNodes.Contains(ln.A) || !gNodes.Contains(ln.B) || !allLineDCRs.ContainsKey(ln.Id)) continue;
+                    if (!nodeMap.ContainsKey(ln.A) || !nodeMap.ContainsKey(ln.B)) continue;
+                    var pA = nodes[ln.A]; var pB = nodes[ln.B];
+                    double dx = pB.X - pA.X, dy = pB.Y - pA.Y, L = Math.Sqrt(dx * dx + dy * dy);
+                    if (L < 1e-9) continue;
+                    double nx = -dy / L, ny = dx / L;
+                    InternalForceCalculator.GetLineDataShared(ln, g.ServiceCombo, segs, nodes, nodeMap, lineLoads, results, out double[] X, out _, out _, out _, out double[] D, out _, out _, AnalysisResultCache.Current.Supports);
+                    if (D == null || D.Length < segs + 1) continue;
+                    double uxA = U[nodeMap[ln.A] * 3] * uMult, uyA = U[nodeMap[ln.A] * 3 + 1] * uMult;
+                    double uxB = U[nodeMap[ln.B] * 3] * uMult, uyB = U[nodeMap[ln.B] * 3 + 1] * uMult;
+                    double[] dcrs = allLineDCRs[ln.Id];
+                    bool[] serv; if (!allLineServ.TryGetValue(ln.Id, out serv)) { serv = new bool[segs + 1]; allLineServ[ln.Id] = serv; }
+                    for (int i = 0; i <= segs; i++)
+                    {
+                        double r = (double)i / segs;
+                        double relD = D[i] - (D[0] + (D[segs] - D[0]) * r);
+                        double ux = uxA + (uxB - uxA) * r + relD * nx;
+                        double uy = uyA + (uyB - uyA) * r + relD * ny;
+                        double px = pA.X + dx * r - S.X, py = pA.Y + dy * r - S.Y;
+                        double t = Math.Max(0, Math.Min(1, (px * ex + py * ey) / gL));
+                        double cx = uxS + (uxE - uxS) * t, cy = uyS + (uyE - uyS) * t;
+                        double defl = Math.Abs((ux - cx) * dirX + (uy - cy) * dirY);
+                        double ratio = defl / allow;
+                        if (ratio > dcrs[i])
+                        {
+                            dcrs[i] = ratio; serv[i] = true;
+                            allLineCombos[ln.Id][i] = g.ServiceCombo;
+                            allLineDemands[ln.Id][i] = "δ = " + defl.ToString("0.###") + " " + unit;
+                            allLineCapacities[ln.Id][i] = "δallow = " + allow.ToString("0.###") + " " + unit;
+                            allLineFormulas[ln.Id][i] = "Deflection (SERV) - " + g.Name;
+                        }
+                    }
+                }
+            }
+        }
 
         public DesignCheckForm(Dictionary<int, PointF> nodes, List<Line> lines, Dictionary<string, (double[] U, double[] R)> results, Dictionary<string, SectionProfile> profileProps, Dictionary<int, List<LoadEntry>> lineLoads, Dictionary<int, int> nodeMap)
         {
@@ -345,9 +422,8 @@ namespace FreeBodySolver.UI
             for (int i = 0; i <= segs; i++)
             {
                 double currentX = L_total * i / segs;
-                int r = gridResults.Rows.Add(currentX.ToString("0.###"), combos[i], dems[i], cParts[i], caps[i], forms[i], dcrs[i].ToString("0.###"));
-                if (dcrs[i] > 1.0) gridResults.Rows[r].DefaultCellStyle.BackColor = Color.LightCoral;
-                else if (dcrs[i] > 0.0) gridResults.Rows[r].DefaultCellStyle.BackColor = Color.LightGreen;
+                int r = gridResults.Rows.Add(currentX.ToString("0.###"), combos[i], dems[i], cParts[i], caps[i], forms[i], dcrs[i].ToString("0.###") + (IsServ(ln.Id, i) ? " SERV" : ""));
+                if (dcrs[i] > 0.0) { var rc = GetDCRColor(dcrs[i]); var st = gridResults.Rows[r].DefaultCellStyle; st.BackColor = rc; st.ForeColor = (rc.R * 299 + rc.G * 587 + rc.B * 114) / 1000 < 128 ? Color.White : Color.Black; st.SelectionBackColor = ControlPaint.Dark(rc, 0.35f); st.SelectionForeColor = Color.White; }
             }
             diagramCanvas.Invalidate();
         }
@@ -783,6 +859,20 @@ namespace FreeBodySolver.UI
             return bmp;
         }
 
+        private void ClearDiagramSelection()
+        {
+            diagSelected = false;
+            gridResults.ClearSelection();
+            gridResults.CurrentCell = null;
+            diagramCanvas.Invalidate();
+        }
+
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            if (keyData == Keys.Escape && (diagSelected || gridResults.SelectedRows.Count > 0)) { ClearDiagramSelection(); return true; }
+            return base.ProcessCmdKey(ref msg, keyData);
+        }
+
         private void OpenWorstSegmentAt(Point pt, bool open)
         {
             if (nodes.Count == 0 || allLineDCRs.Count == 0) return;
@@ -805,7 +895,7 @@ namespace FreeBodySolver.UI
                 double d = Math.Sqrt(Math.Pow(pt.X - (a.X + t * dx), 2) + Math.Pow(pt.Y - (a.Y + t * dy), 2));
                 if (d < bestD) { bestD = d; best = i; }
             }
-            if (best < 0) { diagSelected = false; diagramCanvas.Invalidate(); return; }
+            if (best < 0) { ClearDiagramSelection(); return; }
             cmbLine.SelectedIndex = best;
             diagSelected = true; diagramCanvas.Invalidate();
             if (!open) return;
@@ -1215,7 +1305,7 @@ namespace FreeBodySolver.UI
                                 table.AddCell(new PdfPCell(new Phrase(l_caps[i], normalFont)) { HorizontalAlignment = Element.ALIGN_CENTER, Padding = 5 });
                                 table.AddCell(new PdfPCell(new Phrase(l_forms[i], normalFont)) { HorizontalAlignment = Element.ALIGN_CENTER, Padding = 5 });
 
-                                PdfPCell dcrCell = new PdfPCell(new Phrase(l_dcrs[i].ToString("0.###"), normalFont));
+                                PdfPCell dcrCell = new PdfPCell(new Phrase(l_dcrs[i].ToString("0.###") + (IsServ(currentLine.Id, i) ? " SERV" : ""), normalFont));
                                 dcrCell.HorizontalAlignment = Element.ALIGN_CENTER;
                                 dcrCell.Padding = 5;
 
@@ -1302,6 +1392,138 @@ namespace FreeBodySolver.UI
                     }
                 }
             }
+        }
+    }
+
+    public class DeflectionGroupsForm : Form
+    {
+        private readonly List<DeflectionGroup> groups;
+        private readonly List<DeflectionGroup> target;
+        public event Action Applied;
+        private readonly Dictionary<int, PointF> nodes;
+        private readonly Func<List<int>> getSelectedNodes;
+        private bool loading;
+
+        private ListBox lst;
+        private TextBox txtName, txtStart, txtEnd, txtInternal, txtSpan, txtLimit;
+        private CheckBox chkGravity;
+        private RadioButton rbRatio, rbAbs;
+        private ComboBox cmbCombo;
+        private Label lblInfo, lblValid;
+
+        public DeflectionGroupsForm(List<DeflectionGroup> groups, Dictionary<int, PointF> nodes, Func<List<int>> getSelectedNodes, IEnumerable<string> comboNames)
+        {
+            this.target = groups;
+            this.nodes = nodes;
+            this.getSelectedNodes = getSelectedNodes;
+            this.groups = groups.Select(dg => dg.Clone()).ToList();
+            Text = "Deflection Groups"; FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = false; MinimizeBox = false;
+            StartPosition = FormStartPosition.CenterParent; ClientSize = new Size(650, 370); ShowInTaskbar = false;
+
+            lst = new ListBox { Location = new Point(10, 10), Size = new Size(170, 305) };
+            var btnDelete = new Button { Text = "Delete", Location = new Point(10, 325), Size = new Size(170, 34) };
+            Controls.Add(lst); Controls.Add(btnDelete);
+
+            int x = 195, y = 12;
+            Action<string, int> lbl = (t, yy) => Controls.Add(new Label { Text = t, Location = new Point(x, yy + 3), AutoSize = true });
+            Func<int, bool, int, TextBox> tb = (yy, ro, w) => { var t = new TextBox { Location = new Point(x + 120, yy), Width = w, ReadOnly = ro }; Controls.Add(t); return t; };
+
+            lbl("Name:", y); txtName = tb(y, false, 150); y += 28;
+            lbl("Start node:", y); txtStart = tb(y, true, 80); y += 28;
+            lbl("End node:", y); txtEnd = tb(y, true, 80); y += 28;
+            lbl("Internal nodes:", y); txtInternal = tb(y, true, 310); y += 28;
+            lbl("Span:", y); txtSpan = tb(y, true, 150); y += 30;
+            chkGravity = new CheckBox { Text = "Direction: Gravity (unchecked = normal to Start-End axis)", Location = new Point(x, y), AutoSize = true }; Controls.Add(chkGravity); y += 28;
+            rbRatio = new RadioButton { Text = "Limit = Span / value", Location = new Point(x, y), AutoSize = true, Checked = true };
+            rbAbs = new RadioButton { Text = "Limit = absolute [" + (FemSolver.IsImperial ? "in" : "mm") + "]", Location = new Point(x + 170, y), AutoSize = true };
+            Controls.Add(rbRatio); Controls.Add(rbAbs); y += 28;
+            lbl("Limit value:", y); txtLimit = tb(y, false, 80); y += 28;
+            lbl("Service combo:", y);
+            cmbCombo = new ComboBox { Location = new Point(x + 120, y), Width = 310, DropDownStyle = ComboBoxStyle.DropDown };
+            cmbCombo.Items.AddRange(comboNames.Distinct().Cast<object>().ToArray()); Controls.Add(cmbCombo); y += 32;
+            lblInfo = new Label { Location = new Point(x, y), Size = new Size(440, 18), ForeColor = Color.DimGray }; Controls.Add(lblInfo); y += 20;
+            lblValid = new Label { Location = new Point(x, y), Size = new Size(440, 18), ForeColor = Color.Firebrick }; Controls.Add(lblValid);
+            var btnClose = new Button { Text = "Close", Location = new Point(565, 325), Size = new Size(75, 34), DialogResult = DialogResult.Cancel };
+            var btnApply = new Button { Text = "Apply", Location = new Point(485, 325), Size = new Size(75, 34) };
+            btnApply.Click += (s, e) =>
+            {
+                target.Clear();
+                target.AddRange(this.groups.Select(dg => dg.Clone()));
+                Applied?.Invoke();
+            };
+            Controls.Add(btnApply);
+            Controls.Add(btnClose); CancelButton = btnClose;
+
+            lst.SelectedIndexChanged += (s, e) => LoadSelected();
+            btnDelete.Click += (s, e) => { var g = Current(); if (g == null) return; groups.Remove(g); RefreshList(groups.Count - 1); };
+            txtName.TextChanged += (s, e) => SaveSelected();
+            txtLimit.TextChanged += (s, e) => SaveSelected();
+            cmbCombo.TextChanged += (s, e) => SaveSelected();
+            chkGravity.CheckedChanged += (s, e) => SaveSelected();
+            rbRatio.CheckedChanged += (s, e) => SaveSelected();
+            RefreshList(groups.Count > 0 ? 0 : -1);
+        }
+
+        private DeflectionGroup Current() { return lst.SelectedIndex >= 0 && lst.SelectedIndex < groups.Count ? groups[lst.SelectedIndex] : null; }
+
+        private void RefreshList(int sel)
+        {
+            loading = true; lst.Items.Clear();
+            foreach (var g in groups) lst.Items.Add(g.Name);
+            loading = false;
+            if (sel >= 0 && sel < lst.Items.Count) lst.SelectedIndex = sel; else LoadSelected();
+        }
+
+        private void AddFromSelection()
+        {
+            var sel = getSelectedNodes();
+            if (sel == null || sel.Count != 2) { MessageBox.Show(this, "Ana modelde tam olarak iki node seçin, sonra tekrar deneyin.", "Deflection Group", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
+            int s0 = sel[0], e0 = sel[1];
+            var a = nodes[s0]; var b = nodes[e0];
+            if (a.X > b.X || (Math.Abs(a.X - b.X) < 1e-9 && a.Y > b.Y)) { s0 = sel[1]; e0 = sel[0]; }
+            string def = cmbCombo.Items.Cast<object>().Select(o => o.ToString()).FirstOrDefault(n => n.StartsWith("Basic:")) ?? "";
+            var g = new DeflectionGroup { Name = "DG" + (groups.Count + 1), StartNode = s0, EndNode = e0, ServiceCombo = def };
+            g.RefreshInternalNodes(nodes);
+            groups.Add(g); RefreshList(groups.Count - 1);
+        }
+
+        private void LoadSelected()
+        {
+            if (loading) return;
+            loading = true;
+            var g = Current();
+            foreach (var c in new Control[] { txtName, txtLimit, cmbCombo, chkGravity, rbRatio, rbAbs }) c.Enabled = g != null;
+            if (g == null)
+            {
+                txtName.Text = txtStart.Text = txtEnd.Text = txtInternal.Text = txtSpan.Text = txtLimit.Text = cmbCombo.Text = lblInfo.Text = lblValid.Text = "";
+                loading = false; return;
+            }
+            g.RefreshInternalNodes(nodes);
+            txtName.Text = g.Name; txtStart.Text = g.StartNode.ToString(); txtEnd.Text = g.EndNode.ToString();
+            txtInternal.Text = string.Join(", ", g.InternalNodes);
+            txtSpan.Text = g.Span(nodes).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + (FemSolver.IsImperial ? " ft" : " m");
+            chkGravity.Checked = g.Gravity; rbRatio.Checked = g.UseRatio; rbAbs.Checked = !g.UseRatio;
+            txtLimit.Text = g.Limit.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture); cmbCombo.Text = g.ServiceCombo ?? "";
+            loading = false; UpdateInfo(g);
+        }
+
+        private void SaveSelected()
+        {
+            if (loading) return;
+            var g = Current(); if (g == null) return;
+            if (!string.IsNullOrWhiteSpace(txtName.Text)) g.Name = txtName.Text.Trim();
+            g.Gravity = chkGravity.Checked; g.UseRatio = rbRatio.Checked;
+            double v; if (double.TryParse(txtLimit.Text.Replace(',', '.'), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out v)) g.Limit = v;
+            g.ServiceCombo = cmbCombo.Text.Trim();
+            loading = true; lst.Items[lst.SelectedIndex] = g.Name; loading = false;
+            UpdateInfo(g);
+        }
+
+        private void UpdateInfo(DeflectionGroup g)
+        {
+            double lim = g.AllowableDeflection(nodes, FemSolver.IsImperial ? 12.0 : 1000.0);
+            lblInfo.Text = "Allowable deflection = " + lim.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + (FemSolver.IsImperial ? " in" : " mm");
+            lblValid.Text = !g.IsValid(nodes) ? "Span geçersiz." : g.Limit <= 0 ? "Limit değeri > 0 olmalı." : string.IsNullOrEmpty(g.ServiceCombo) ? "Service combo seçilmedi: kontrol yapılmaz." : "";
         }
     }
 }

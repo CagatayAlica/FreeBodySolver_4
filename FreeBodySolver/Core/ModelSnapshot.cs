@@ -14,6 +14,7 @@ namespace FreeBodySolver.Core
         public int NextLineId { get; set; }
         public bool IsImperial { get; set; }
         public List<DimSnapshot> Dims { get; set; }
+        public List<DeflectionGroup> DeflGroups { get; set; }
     }
 
     public class DimSnapshot
