@@ -792,7 +792,7 @@ namespace FreeBodySolver
                 }
                 double allow = grp.AllowableDeflection(nodes, FemSolver.IsImperial ? 12.0 : 1000.0);
                 string lim = grp.UseRatio ? "L/" + grp.Limit.ToString("0.##") : grp.Limit.ToString("0.##") + " " + dUnit;
-                string txt = $"{grp.Name}: {grp.Span(nodes):0.##} {unitStr} | {lim} = {allow:0.##} {dUnit} | {(grp.Gravity ? "Gravity" : "Normal")}";
+                string txt = $"{grp.Name}: {grp.Span(nodes):0.##} {unitStr} | {lim} = {allow:0.##} {dUnit} | {(grp.Gravity ? "Gravity" : "Normal")}{(string.IsNullOrEmpty(grp.ServiceCombo) ? "" : " | " + grp.ServiceCombo)}";
                 var sz = g.MeasureString(txt, this.Font);
                 var mid = new PointF((d1.X + d2.X) / 2f + nx * (sz.Height / 2f + 2f), (d1.Y + d2.Y) / 2f + ny * (sz.Height / 2f + 2f));
                 using (var bg = new SolidBrush(Color.FromArgb(220, Color.White)))

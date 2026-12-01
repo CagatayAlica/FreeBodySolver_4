@@ -312,12 +312,20 @@ namespace FreeBodySolver.Solver
             allCombos.Add(new LoadCombo("SERV 9: 0.42W_pres (10 yr)", new Dictionary<string, double> { { "WindLoadPressure", 0.42 } }));
             allCombos.Add(new LoadCombo("SERV 10: 0.42W_suc (10 yr)", new Dictionary<string, double> { { "WindLoadSuction", 0.42 } }));
 
-            var liveGroups = uniqueGroups.Where(u => u == "Live Load" || u.StartsWith("Live Load ")).ToList();
+            var liveGroups = uniqueGroups.Where(u => u == "Live Load" || u.StartsWith("Live Load ")).OrderBy(u => u).ToList();
+            var expanded = new List<LoadCombo>();
             foreach (var cb in allCombos)
             {
-                if (cb.Name.StartsWith("Basic:") || !cb.Factors.TryGetValue("Live Load", out double lf)) continue;
-                foreach (var lg in liveGroups) if (!cb.Factors.ContainsKey(lg)) cb.Factors[lg] = lf;
+                if (cb.Name.StartsWith("Basic:") || !cb.Factors.TryGetValue("Live Load", out double lf) || liveGroups.Count == 0) { expanded.Add(cb); continue; }
+                foreach (var lg in liveGroups)
+                {
+                    var f = new Dictionary<string, double>(cb.Factors);
+                    f.Remove("Live Load");
+                    f[lg] = lf;
+                    expanded.Add(new LoadCombo(liveGroups.Count > 1 ? cb.Name + " [" + lg + "]" : cb.Name, f));
+                }
             }
+            allCombos = expanded;
 
             foreach (var cb in allCombos)
                 if (cb.Factors.ContainsKey("Dead Load") && !cb.Factors.ContainsKey("Self")) cb.Factors["Self"] = cb.Factors["Dead Load"];

@@ -1392,6 +1392,244 @@ namespace FreeBodySolver.UI
             }
         }
 
+        private void WriteExtendedTables(Document doc, AnalysisResultSet cache, iTextSharp.text.Font titleFont, iTextSharp.text.Font secFont, iTextSharp.text.Font normalFont, iTextSharp.text.Font boldFont, iTextSharp.text.Font mathFont)
+        {
+            bool imp = FemSolver.IsImperial;
+            string uL = imp ? "ft" : "m", uD = imp ? "in" : "mm", uF = imp ? "kip" : "kN", uM = imp ? "kip-ft" : "kNm", uW = imp ? "kip/ft" : "kN/m";
+            double dMult = imp ? 12.0 : 1000.0;
+            int segs = cache.Segments;
+            int secNo = 0;
+            Action<string> Sec = t => { doc.Add(new Paragraph($"{++secNo}. {t}", secFont) { SpacingBefore = 10f, SpacingAfter = 4f }); };
+            Func<string[], float[], PdfPTable> Tbl = (heads, widths) =>
+            {
+                var t = new PdfPTable(heads.Length) { WidthPercentage = 100, HeaderRows = 1 };
+                if (widths != null) t.SetWidths(widths);
+                foreach (var h in heads) t.AddCell(new PdfPCell(new Phrase(h, boldFont)) { BackgroundColor = BaseColor.LIGHT_GRAY, HorizontalAlignment = Element.ALIGN_CENTER, Padding = 3 });
+                return t;
+            };
+            Action<PdfPTable, string> Cell = (t, s) => t.AddCell(new PdfPCell(new Phrase(s ?? "", normalFont)) { HorizontalAlignment = Element.ALIGN_CENTER, Padding = 3 });
+            var nodeLoadsSafe = NodeLoads ?? new Dictionary<int, List<LoadEntry>>();
+            var lineLoadsSafe = lineLoads ?? new Dictionary<int, List<LoadEntry>>();
+            var comboKeys = results.Keys.ToList();
+            var strengthCombos = comboKeys.Where(k => k.StartsWith("LRFD")).ToList();
+            var servCombos = comboKeys.Where(k => k.StartsWith("SERV")).ToList();
+            var caseCombos = comboKeys.Where(k => !k.StartsWith("LRFD") && !k.StartsWith("SERV")).ToList();
+
+            doc.Add(new Paragraph("AISI S100-16 DESIGN CHECK REPORT", titleFont) { Alignment = Element.ALIGN_CENTER });
+            doc.Add(new Paragraph("North American Specification for the Design of Cold-Formed Steel Structural Members", normalFont) { Alignment = Element.ALIGN_CENTER });
+            doc.Add(new Paragraph($"Model: {cache.ModelName}    Analysis: {cache.AnalysisTime:dd.MM.yyyy HH:mm}", normalFont) { Alignment = Element.ALIGN_CENTER });
+
+            Sec("PROJECT INFORMATION");
+            doc.Add(new Paragraph("(To be added)", normalFont));
+
+            Sec("UNITS");
+            doc.Add(new Paragraph($"Length: {uL}    Section dimensions: mm    Displacement: {uD}    Force: {uF}    Moment: {uM}    Distributed load: {uW}    Stress: MPa", normalFont));
+
+            Sec("MATERIALS USED");
+            {
+                var t = Tbl(new[] { "Material", "Fy [MPa]", "Fu [MPa]" }, null);
+                var used = lines.Select(l => l.MaterialName).Where(n => !string.IsNullOrEmpty(n)).Distinct().ToList();
+                var db = FreeBodySolver.Core.MaterialDatabase.LoadMaterials() ?? new List<MaterialProfile>();
+                foreach (var mn in used)
+                {
+                    var mp = db.FirstOrDefault(m => m.Name == mn);
+                    Cell(t, mn); Cell(t, mp == null ? "-" : mp.Fy.ToString("0.##")); Cell(t, mp == null ? "-" : mp.Fu.ToString("0.##"));
+                }
+                doc.Add(t);
+            }
+
+            Sec("SECTIONS USED");
+            doc.NewPage();
+            FreeBodySolver.Core.ReportSectionPages.Write(doc, lines, profileProps, titleFont, boldFont, normalFont, mathFont);
+            doc.NewPage();
+
+            Sec("LOAD CASES USED");
+            {
+                var groups = new List<string>();
+                foreach (var d in new[] { lineLoadsSafe, nodeLoadsSafe })
+                    foreach (var kv in d) foreach (var le in kv.Value) if (!string.IsNullOrEmpty(le.Group) && !groups.Contains(le.Group)) groups.Add(le.Group);
+                var t = Tbl(new[] { "No", "Load Case" }, new float[] { 1f, 6f });
+                int gi = 0;
+                foreach (var g in groups) { Cell(t, (++gi).ToString()); Cell(t, g); }
+                doc.Add(t);
+                if (strengthCombos.Count + servCombos.Count > 0)
+                {
+                    doc.Add(new Paragraph("Load Combinations", boldFont) { SpacingBefore = 8f, SpacingAfter = 3f });
+                    var ct = Tbl(new[] { "No", "Combination", "Factors" }, new float[] { 0.6f, 4f, 5f });
+                    int ci = 0;
+                    foreach (var cn in strengthCombos.Concat(servCombos))
+                    {
+                        string fac = "-";
+                        FemSolver.LoadCombo lc;
+                        if (FemSolver.LastSolvedCombos != null && FemSolver.LastSolvedCombos.TryGetValue(cn, out lc) && lc != null)
+                            fac = string.Join(", ", lc.Factors.Select(f => f.Key + " x " + f.Value.ToString("0.##")));
+                        Cell(ct, (++ci).ToString()); Cell(ct, cn); Cell(ct, fac);
+                    }
+                    doc.Add(ct);
+                }
+            }
+
+            Sec("NODES");
+            {
+                var t = Tbl(new[] { "Node", $"X [{uL}]", $"Y [{uL}]" }, null);
+                foreach (var kv in nodes.OrderBy(k => k.Key)) { Cell(t, kv.Key.ToString()); Cell(t, kv.Value.X.ToString("0.###")); Cell(t, kv.Value.Y.ToString("0.###")); }
+                doc.Add(t);
+            }
+
+            Sec("LINES");
+            {
+                Func<double, string> bk = v => v < 0 ? "auto" : v.ToString("0.###");
+                var t = Tbl(new[] { "Line", "Node i", "Node j", "Section", "Buckling Params" }, new float[] { 0.7f, 0.8f, 0.8f, 2f, 4f });
+                foreach (var ln in lines.OrderBy(l => l.Id))
+                {
+                    Cell(t, ln.Id.ToString()); Cell(t, ln.A.ToString()); Cell(t, ln.B.ToString()); Cell(t, ln.SectionName);
+                    Cell(t, $"Ly={bk(ln.Ly)} Lz={bk(ln.Lz)} Lt={bk(ln.Lt)} Ky={ln.Ky:0.##} Kz={ln.Kz:0.##} Kt={ln.Kt:0.##}");
+                }
+                doc.Add(t);
+            }
+
+            Sec("UNIFORM LOADS");
+            {
+                var t = Tbl(new[] { "Line", "Load Case", $"Value [{uW}]", "Direction" }, null);
+                foreach (var kv in lineLoadsSafe.OrderBy(k => k.Key))
+                    foreach (var le in kv.Value) { Cell(t, kv.Key.ToString()); Cell(t, le.Group); Cell(t, le.Value.ToString("0.###")); Cell(t, le.Dir.ToString()); }
+                doc.Add(t);
+            }
+
+            Sec("NODAL LOADS");
+            {
+                var t = Tbl(new[] { "Node", "Load Case", $"Value [{uF}]", "Direction" }, null);
+                foreach (var kv in nodeLoadsSafe.OrderBy(k => k.Key))
+                    foreach (var le in kv.Value) { Cell(t, kv.Key.ToString()); Cell(t, le.Group); Cell(t, le.Value.ToString("0.###")); Cell(t, le.Dir.ToString()); }
+                doc.Add(t);
+            }
+
+            Sec("ANALYSIS NOTES");
+            foreach (var s in new[]
+            {
+                "Method: 2D linear-elastic frame analysis (direct stiffness method), 3 DOF per node.",
+                $"Model size: {nodes.Count} nodes, {lines.Count} lines, {(cache.Supports?.Count ?? 0)} supported nodes.",
+                $"Each line is divided into {segs} segments for internal force and capacity evaluation.",
+                $"Load cases solved: {caseCombos.Count}; LRFD strength combinations: {strengthCombos.Count}; SERV service combinations: {servCombos.Count}.",
+                "Strength checks: AISI S100-16 Direct Strength Method using FSA results of each section.",
+                $"Analysis completed: {cache.AnalysisTime:dd.MM.yyyy HH:mm}."
+            }) doc.Add(new Paragraph("\u2022 " + s, normalFont));
+
+            Sec("NODE REACTIONS");
+            {
+                var t = Tbl(new[] { "Node", "Load Case", "Value", "Direction" }, null);
+                var sup = cache.Supports ?? new Dictionary<int, SupportCondition>();
+                foreach (var kv in sup.OrderBy(k => k.Key))
+                {
+                    if (!nodeMap.ContainsKey(kv.Key)) continue;
+                    int b = nodeMap[kv.Key] * 3;
+                    foreach (var c in caseCombos.Concat(strengthCombos))
+                    {
+                        var R = results[c].R; if (R == null || R.Length < b + 3) continue;
+                        var dofs = new[] { Tuple.Create(kv.Value.Tx, 0, "Rx [" + uF + "]"), Tuple.Create(kv.Value.Ty, 1, "Ry [" + uF + "]"), Tuple.Create(kv.Value.Rz, 2, "Mz [" + uM + "]") };
+                        foreach (var d in dofs) if (d.Item1) { Cell(t, kv.Key.ToString()); Cell(t, c); Cell(t, R[b + d.Item2].ToString("0.###")); Cell(t, d.Item3); }
+                    }
+                }
+                doc.Add(t);
+            }
+
+            Sec("DEFORMATION");
+            {
+                var defCombos = servCombos.Count > 0 ? servCombos : caseCombos;
+                doc.Add(new Paragraph($"Maximum absolute nodal displacements over: {string.Join(", ", defCombos)}", normalFont));
+                var t = Tbl(new[] { "Node", $"Deflected X [{uD}]", $"Deflected Y [{uD}]" }, null);
+                foreach (var kv in nodes.OrderBy(k => k.Key))
+                {
+                    if (!nodeMap.ContainsKey(kv.Key)) continue;
+                    int b = nodeMap[kv.Key] * 3;
+                    double mx = 0, my = 0;
+                    foreach (var c in defCombos)
+                    {
+                        var U = results[c].U; if (U == null || U.Length < b + 2) continue;
+                        if (Math.Abs(U[b]) > Math.Abs(mx)) mx = U[b];
+                        if (Math.Abs(U[b + 1]) > Math.Abs(my)) my = U[b + 1];
+                    }
+                    Cell(t, kv.Key.ToString()); Cell(t, (mx * dMult).ToString("0.###")); Cell(t, (my * dMult).ToString("0.###"));
+                }
+                doc.Add(t);
+            }
+
+            Sec("FORCES");
+            {
+                var fCombos = strengthCombos.Count > 0 ? strengthCombos : caseCombos;
+                doc.Add(new Paragraph("Maximum absolute internal forces along each line (envelope over LRFD combinations).", normalFont));
+                var t = Tbl(new[] { "Line", $"N [{uF}]", $"My [{uM}]", $"Mz [{uM}]", $"Vy [{uF}]", $"Vz [{uF}]" }, null);
+                Func<double[], double> AbsMax = a => a == null || a.Length == 0 ? 0 : a.OrderByDescending(v => Math.Abs(v)).First();
+                foreach (var ln in lines.OrderBy(l => l.Id))
+                {
+                    double n = 0, my = 0, mz = 0, vy = 0, vz = 0;
+                    foreach (var c in fCombos)
+                    {
+                        InternalForceCalculator.GetLineDataShared(ln, c, segs, nodes, nodeMap, lineLoads, results, out _, out double[] My, out double[] Vz, out double[] N, out _, out double[] Mz, out double[] Vy, cache.Supports);
+                        double v;
+                        v = AbsMax(N); if (Math.Abs(v) > Math.Abs(n)) n = v;
+                        v = AbsMax(My); if (Math.Abs(v) > Math.Abs(my)) my = v;
+                        v = AbsMax(Mz); if (Math.Abs(v) > Math.Abs(mz)) mz = v;
+                        v = AbsMax(Vy); if (Math.Abs(v) > Math.Abs(vy)) vy = v;
+                        v = AbsMax(Vz); if (Math.Abs(v) > Math.Abs(vz)) vz = v;
+                    }
+                    Cell(t, ln.Id.ToString()); Cell(t, n.ToString("0.###")); Cell(t, my.ToString("0.###")); Cell(t, mz.ToString("0.###")); Cell(t, vy.ToString("0.###")); Cell(t, vz.ToString("0.###"));
+                }
+                doc.Add(t);
+            }
+
+            Sec("DCR RESULTS");
+            {
+                var t = Tbl(new[] { "Line", "Section", "Critical Comb.", "Internal Forces", "Compressed Part", "Capacities", "AISI Clause", "DCR" }, new float[] { 0.6f, 1.6f, 1.4f, 2.2f, 1.2f, 2.2f, 1.2f, 1.1f });
+                foreach (var ln in lines.OrderBy(l => l.Id))
+                {
+                    if (!allLineDCRs.ContainsKey(ln.Id)) continue;
+                    var d = allLineDCRs[ln.Id];
+                    int i = 0; double best = -1;
+                    for (int k = 0; k < d.Length; k++) { double gv = Gov(ln.Id, k, d[k]); if (gv > best) { best = gv; i = k; } }
+                    string[] cp; allLineCompParts.TryGetValue(ln.Id, out cp);
+                    Cell(t, ln.Id.ToString()); Cell(t, ln.SectionName);
+                    Cell(t, (allLineCombos[ln.Id][i] ?? "").Replace("Y\u00fck Yok", "No Load"));
+                    Cell(t, allLineDemands[ln.Id][i]); Cell(t, cp != null && i < cp.Length ? cp[i] : "-");
+                    Cell(t, allLineCapacities[ln.Id][i]); Cell(t, allLineFormulas[ln.Id][i]);
+                    var dc = new PdfPCell(new Phrase(DcrText(ln.Id, i, d[i]), normalFont)) { HorizontalAlignment = Element.ALIGN_CENTER, Padding = 3 };
+                    dc.BackgroundColor = best > 1.0 ? new BaseColor(255, 150, 150) : new BaseColor(150, 255, 150);
+                    t.AddCell(dc);
+                }
+                doc.Add(t);
+            }
+
+            if (deflResults.Count > 0)
+            {
+                Sec("DEFLECTION CHECKS (SERVICEABILITY)");
+                doc.Add(new Paragraph("Deflection is measured relative to the chord connecting the group's start and end nodes. Gravity: vertical component; otherwise normal to the Start-End axis. DCR = \u03B4max / \u03B4allow.", normalFont));
+                var dt = Tbl(new[] { "Group", "Nodes", "Service Combo", $"Span [{uL}]", "Direction", "Limit", $"\u03B4max [{uD}]", $"\u03B4allow [{uD}]", "DCR" }, new float[] { 1f, 1.1f, 2.2f, 1f, 1f, 1.1f, 1.2f, 1.2f, 0.9f });
+                foreach (var dr in deflResults)
+                {
+                    double dDcr = dr.Allow > 0 ? dr.Defl / dr.Allow : 0;
+                    string lim = dr.G.UseRatio ? "L/" + dr.G.Limit.ToString("0.##") : dr.G.Limit.ToString("0.###") + " " + uD;
+                    Cell(dt, dr.G.Name); Cell(dt, dr.G.StartNode + "-" + dr.G.EndNode); Cell(dt, dr.G.ServiceCombo); Cell(dt, dr.Span.ToString("0.###"));
+                    Cell(dt, dr.G.Gravity ? "Gravity" : "Normal"); Cell(dt, lim); Cell(dt, dr.Defl.ToString("0.###")); Cell(dt, dr.Allow.ToString("0.###"));
+                    dt.AddCell(new PdfPCell(new Phrase(dDcr.ToString("0.###"), normalFont)) { HorizontalAlignment = Element.ALIGN_CENTER, Padding = 3, BackgroundColor = dDcr > 1.0 ? new BaseColor(255, 150, 150) : new BaseColor(150, 255, 150) });
+                }
+                doc.Add(dt);
+                doc.Add(new Paragraph("Calculation details", boldFont) { SpacingBefore = 6f, SpacingAfter = 2f });
+                foreach (var dr in deflResults)
+                {
+                    double dDcr = dr.Allow > 0 ? dr.Defl / dr.Allow : 0;
+                    doc.Add(new Paragraph($"{dr.G.Name}  (Nodes {dr.G.StartNode}-{dr.G.EndNode}, Combination: {dr.G.ServiceCombo})", boldFont) { SpacingBefore = 4f });
+                    doc.Add(new Paragraph(dr.G.UseRatio ? $"  \u03B4allow = L / {dr.G.Limit:0.##} = {dr.Span:0.###} {uL} / {dr.G.Limit:0.##} = {dr.Allow:0.###} {uD}" : $"  \u03B4allow = {dr.Allow:0.###} {uD} (absolute)", mathFont));
+                    doc.Add(new Paragraph($"  Direction: {(dr.G.Gravity ? "Gravity (vertical component)" : "Normal to Start-End axis")}", mathFont));
+                    if (dr.LineId >= 0) doc.Add(new Paragraph($"  \u03B4max = {dr.Defl:0.###} {uD} at Line {dr.LineId}, x = {dr.X:0.###} {uL}", mathFont));
+                    else doc.Add(new Paragraph($"  \u03B4max = {dr.Defl:0.###} {uD}", mathFont));
+                    doc.Add(new Paragraph($"  DCR = {dr.Defl:0.###} / {dr.Allow:0.###} = {dDcr:0.###} -> {(dDcr <= 1.0 ? "OK" : "NOT OK")}", mathFont));
+                }
+            }
+
+            doc.NewPage();
+            doc.Add(new Paragraph($"{++secNo}. DETAILS (most critical segment calculations)", secFont) { SpacingAfter = 4f });
+        }
+
         private void ExportToPdf()
         {
             if (lines.Count == 0 || allLineDCRs.Count == 0)
@@ -1468,6 +1706,13 @@ namespace FreeBodySolver.UI
                         iTextSharp.text.Font subFont = FontFactory.GetFont(FontFactory.HELVETICA, 7, BaseColor.BLACK);
                         iTextSharp.text.Font symbolFont = FontFactory.GetFont(FontFactory.SYMBOL, 10, BaseColor.BLACK);
 
+                        iTextSharp.text.Font secFontX = FontFactory.GetFont(FontFactory.HELVETICA_BOLD, 11, BaseColor.BLACK);
+                        summaryA1 = useA1;
+                        WriteExtendedTables(pdfDoc, cache, titleFont, secFontX, normalFont, boldFont, mathFont);
+                        int segs = cache.Segments;
+
+                        if (false)
+                        {
                         pdfDoc.Add(new Paragraph("AISI S100-16 DESIGN CHECK REPORT", titleFont) { Alignment = Element.ALIGN_CENTER });
                         pdfDoc.Add(new Paragraph("North American Specification for the Design of Cold-Formed Steel Structural Members", normalFont) { Alignment = Element.ALIGN_CENTER });
                         pdfDoc.Add(new Paragraph("\n"));
@@ -1501,8 +1746,6 @@ namespace FreeBodySolver.UI
                             cell.Padding = 5;
                             table.AddCell(cell);
                         }
-
-                        int segs = cache.Segments;
 
                         foreach (var currentLine in lines)
                         {
@@ -1579,6 +1822,8 @@ namespace FreeBodySolver.UI
                                 pdfDoc.Add(new Paragraph($"{dr.G.Name}: {allowTxt}; δmax = {dr.Defl:0.###} {dUnit} at Line {dr.LineId}, x = {dr.X:0.###} {lUnit}; DCR = {dr.Defl:0.###} / {dr.Allow:0.###} = {dDcr:0.###} → {(dDcr <= 1.0 ? "OK" : "NOT OK")}", normalFont));
                             }
                             pdfDoc.Add(new Paragraph("\n"));
+                        }
+
                         }
 
                         var detailLocs = new List<Tuple<Line, int, string>>();
