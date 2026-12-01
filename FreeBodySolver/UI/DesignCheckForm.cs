@@ -20,6 +20,7 @@ namespace FreeBodySolver.UI
         private DataGridView gridResults;
         private PictureBox diagramCanvas;
         public Dictionary<int, List<LoadEntry>> NodeLoads { get; set; }
+        public List<FreeBodySolver.Core.DimSnapshot> Dims { get; set; }
         private int paintW = -1, paintH = -1;
         private bool panning, panMoved; private Point panStart; private bool diagSelected;
         private float viewZoom = 1f; private PointF viewPan = PointF.Empty;
@@ -60,9 +61,35 @@ namespace FreeBodySolver.UI
             bool[] f; return allLineServ.TryGetValue(lineId, out f) && i < f.Length && f[i];
         }
 
+        private Dictionary<int, double[]> allLineServDcr = new Dictionary<int, double[]>();
+        private Dictionary<int, string[]> allLineServInfo = new Dictionary<int, string[]>();
+        private class DeflResult { public DeflectionGroup G; public double Defl, Allow, Span, X; public int LineId = -1; public List<PointF> Pts = new List<PointF>(); }
+        private List<DeflResult> deflResults = new List<DeflResult>();
+
+        private string DcrText(int lineId, int i, double strength)
+        {
+            string s = strength < 0 ? "-" : strength.ToString("0.###");
+            double[] v; string sv = !allLineServDcr.TryGetValue(lineId, out v) ? "NA" : (i < v.Length && v[i] >= 0 ? v[i].ToString("0.###") : "-");
+            return s + "; " + sv;
+        }
+
+        private double Gov(int lineId, int i, double strength)
+        {
+            double[] v; double sv = allLineServDcr.TryGetValue(lineId, out v) && i < v.Length ? v[i] : -1;
+            return Math.Max(strength, sv);
+        }
+
+        private double GovMax(int lineId, double[] dcrs)
+        {
+            double m = dcrs.Length > 0 ? dcrs.Max() : 0;
+            double[] v; if (allLineServDcr.TryGetValue(lineId, out v) && v.Length > 0) m = Math.Max(m, v.Max());
+            return m;
+        }
+
         private void ApplyDeflectionChecks()
         {
             if (deflectionGroups == null || allLineDCRs.Count == 0 || AnalysisResultCache.Current == null) return;
+            allLineServDcr.Clear(); allLineServInfo.Clear(); deflResults.Clear();
             int segs = AnalysisResultCache.Current.Segments;
             double uMult = FemSolver.IsImperial ? 12.0 : 1000.0;
             string unit = FemSolver.IsImperial ? "in" : "mm";
@@ -79,6 +106,8 @@ namespace FreeBodySolver.UI
                 double ex = gx / gL, ey = gy / gL;
                 double dirX = g.Gravity ? 0 : -ey, dirY = g.Gravity ? 1 : ex;
                 double[] U = results[g.ServiceCombo].U;
+                var dres = new DeflResult { G = g, Allow = allow, Span = g.Span(nodes) };
+                deflResults.Add(dres);
                 double uxS = U[nodeMap[g.StartNode] * 3] * uMult, uyS = U[nodeMap[g.StartNode] * 3 + 1] * uMult;
                 double uxE = U[nodeMap[g.EndNode] * 3] * uMult, uyE = U[nodeMap[g.EndNode] * 3 + 1] * uMult;
                 foreach (var ln in lines)
@@ -93,8 +122,8 @@ namespace FreeBodySolver.UI
                     if (D == null || D.Length < segs + 1) continue;
                     double uxA = U[nodeMap[ln.A] * 3] * uMult, uyA = U[nodeMap[ln.A] * 3 + 1] * uMult;
                     double uxB = U[nodeMap[ln.B] * 3] * uMult, uyB = U[nodeMap[ln.B] * 3 + 1] * uMult;
-                    double[] dcrs = allLineDCRs[ln.Id];
-                    bool[] serv; if (!allLineServ.TryGetValue(ln.Id, out serv)) { serv = new bool[segs + 1]; allLineServ[ln.Id] = serv; }
+                    double[] sdcr; if (!allLineServDcr.TryGetValue(ln.Id, out sdcr)) { sdcr = Enumerable.Repeat(-1.0, segs + 1).ToArray(); allLineServDcr[ln.Id] = sdcr; }
+                    string[] sinfo; if (!allLineServInfo.TryGetValue(ln.Id, out sinfo)) { sinfo = new string[segs + 1]; allLineServInfo[ln.Id] = sinfo; }
                     for (int i = 0; i <= segs; i++)
                     {
                         double r = (double)i / segs;
@@ -106,13 +135,12 @@ namespace FreeBodySolver.UI
                         double cx = uxS + (uxE - uxS) * t, cy = uyS + (uyE - uyS) * t;
                         double defl = Math.Abs((ux - cx) * dirX + (uy - cy) * dirY);
                         double ratio = defl / allow;
-                        if (ratio > dcrs[i])
+                        dres.Pts.Add(new PointF((float)(t * gL), (float)((ux - cx) * dirX + (uy - cy) * dirY)));
+                        if (defl > dres.Defl) { dres.Defl = defl; dres.LineId = ln.Id; dres.X = L * r; }
+                        if (ratio > sdcr[i])
                         {
-                            dcrs[i] = ratio; serv[i] = true;
-                            allLineCombos[ln.Id][i] = g.ServiceCombo;
-                            allLineDemands[ln.Id][i] = "δ = " + defl.ToString("0.###") + " " + unit;
-                            allLineCapacities[ln.Id][i] = "δallow = " + allow.ToString("0.###") + " " + unit;
-                            allLineFormulas[ln.Id][i] = "Deflection (SERV) - " + g.Name;
+                            sdcr[i] = ratio;
+                            sinfo[i] = g.Name + " / " + g.ServiceCombo + ": δ = " + defl.ToString("0.###") + " / " + allow.ToString("0.###") + " " + unit;
                         }
                     }
                 }
@@ -306,7 +334,7 @@ namespace FreeBodySolver.UI
 
                 if (!cache.LineResults.ContainsKey(ln.Id)) { SetSkipReason("Analiz sonucu yok"); continue; }
                 var lineDataCache = cache.LineResults[ln.Id];
-                var validCombos = lineDataCache.Keys.ToList();
+                var validCombos = lineDataCache.Keys.Where(k => k.StartsWith("LRFD")).ToList();
 
                 double theta = ln.Orientation * Math.PI / 180.0;
 
@@ -422,8 +450,9 @@ namespace FreeBodySolver.UI
             for (int i = 0; i <= segs; i++)
             {
                 double currentX = L_total * i / segs;
-                int r = gridResults.Rows.Add(currentX.ToString("0.###"), combos[i], dems[i], cParts[i], caps[i], forms[i], dcrs[i].ToString("0.###") + (IsServ(ln.Id, i) ? " SERV" : ""));
-                if (dcrs[i] > 0.0) { var rc = GetDCRColor(dcrs[i]); var st = gridResults.Rows[r].DefaultCellStyle; st.BackColor = rc; st.ForeColor = (rc.R * 299 + rc.G * 587 + rc.B * 114) / 1000 < 128 ? Color.White : Color.Black; st.SelectionBackColor = ControlPaint.Dark(rc, 0.35f); st.SelectionForeColor = Color.White; }
+                int r = gridResults.Rows.Add(currentX.ToString("0.###"), combos[i], dems[i], cParts[i], caps[i], forms[i], DcrText(ln.Id, i, dcrs[i]));
+                double gv = Gov(ln.Id, i, dcrs[i]);
+                if (gv > 0.0) { var rc = GetDCRColor(gv); var st = gridResults.Rows[r].DefaultCellStyle; st.BackColor = rc; st.ForeColor = (rc.R * 299 + rc.G * 587 + rc.B * 114) / 1000 < 128 ? Color.White : Color.Black; st.SelectionBackColor = ControlPaint.Dark(rc, 0.35f); st.SelectionForeColor = Color.White; }
             }
             diagramCanvas.Invalidate();
         }
@@ -479,7 +508,7 @@ namespace FreeBodySolver.UI
                         {
                             float px1 = pA.X + (dx * i / cache.Segments); float py1 = pA.Y + (dy * i / cache.Segments);
                             float px2 = pA.X + (dx * (i + 1) / cache.Segments); float py2 = pA.Y + (dy * (i + 1) / cache.Segments);
-                            double segDCR = Math.Max(dcrs[i], dcrs[i + 1]);
+                            double segDCR = Math.Max(Gov(ln.Id, i, dcrs[i]), Gov(ln.Id, i + 1, dcrs[i + 1]));
                             using (var pSeg = new Pen(GetDCRColor(segDCR), lineW)) { pSeg.StartCap = System.Drawing.Drawing2D.LineCap.Flat; pSeg.EndCap = System.Drawing.Drawing2D.LineCap.Flat; g.DrawLine(pSeg, px1, py1, px2, py2); }
                         }
                     }
@@ -498,7 +527,7 @@ namespace FreeBodySolver.UI
 
                     if (dcrs.Length > 0)
                     {
-                        double lineMaxDcr = dcrs.Max();
+                        double lineMaxDcr = GovMax(ln.Id, dcrs);
                         string dcrTxt = lineMaxDcr.ToString("0.00");
                         float ddx = pB.X - pA.X, ddy = pB.Y - pA.Y; float dLen = (float)Math.Sqrt(ddx * ddx + ddy * ddy);
                         if (dLen > 0)
@@ -585,6 +614,60 @@ namespace FreeBodySolver.UI
                     }
                 }
             }
+        }
+
+        private Bitmap CreateDeflGroupBitmap(DeflResult dr, int width, int height)
+        {
+            Bitmap bmp = new Bitmap(width, height);
+            using (Graphics g = Graphics.FromImage(bmp))
+            using (var fnt = new System.Drawing.Font("Arial", 10))
+            using (var fntB = new System.Drawing.Font("Arial", 12, FontStyle.Bold))
+            {
+                g.Clear(Color.White);
+                g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                string dUnit = FemSolver.IsImperial ? "in" : "mm";
+                string lUnit = FemSolver.IsImperial ? "ft" : "m";
+                var pts = dr.Pts.OrderBy(p => p.X).ToList();
+                float left = 80, right = width - 40, top = 50, bottom = height - 50;
+                float span = (float)Math.Max(dr.Span, 1e-6);
+                double maxAbs = Math.Max(dr.Allow, pts.Count > 0 ? pts.Max(p => Math.Abs(p.Y)) : 0) * 1.15;
+                if (maxAbs < 1e-9) maxAbs = 1;
+                float midY = (top + bottom) / 2f;
+                Func<float, float> sxF = x => left + (right - left) * x / span;
+                Func<double, float> syF = y => midY + (float)(y / maxAbs) * (bottom - top) / 2f;
+
+                g.DrawLine(Pens.Black, left, midY, right, midY);
+                g.DrawLine(Pens.Gray, left, top, left, bottom);
+                using (var limPen = new Pen(Color.Red, 1.5f) { DashStyle = System.Drawing.Drawing2D.DashStyle.Dash })
+                {
+                    g.DrawLine(limPen, left, syF(dr.Allow), right, syF(dr.Allow));
+                    g.DrawLine(limPen, left, syF(-dr.Allow), right, syF(-dr.Allow));
+                }
+                g.DrawString($"+δallow = {dr.Allow:0.###} {dUnit}", fnt, Brushes.Red, right - 170, syF(dr.Allow) + 2);
+                g.DrawString($"-δallow", fnt, Brushes.Red, right - 170, syF(-dr.Allow) - 16);
+
+                if (pts.Count > 1)
+                {
+                    var poly = new List<PointF> { new PointF(sxF(pts[0].X), midY) };
+                    poly.AddRange(pts.Select(p => new PointF(sxF(p.X), syF(p.Y))));
+                    poly.Add(new PointF(sxF(pts[pts.Count - 1].X), midY));
+                    using (var br = new SolidBrush(Color.FromArgb(70, Color.SteelBlue))) g.FillPolygon(br, poly.ToArray());
+                    using (var pen = new Pen(Color.SteelBlue, 2f)) g.DrawLines(pen, pts.Select(p => new PointF(sxF(p.X), syF(p.Y))).ToArray());
+                    var pm = pts.OrderByDescending(p => Math.Abs(p.Y)).First();
+                    var pp = new PointF(sxF(pm.X), syF(pm.Y));
+                    g.FillEllipse(Brushes.DarkBlue, pp.X - 4, pp.Y - 4, 8, 8);
+                    g.DrawString($"δmax = {Math.Abs(pm.Y):0.###} {dUnit} @ {pm.X:0.###} {lUnit}", fnt, Brushes.DarkBlue, Math.Min(pp.X + 6, right - 220), pp.Y + (pm.Y >= 0 ? 4 : -18));
+                }
+
+                g.DrawString("0", fnt, Brushes.Black, left - 5, bottom + 5);
+                g.DrawString($"{span:0.###} {lUnit}", fnt, Brushes.Black, right - 50, bottom + 5);
+                g.DrawString($"Node {dr.G.StartNode}", fnt, Brushes.Black, left - 30, midY - 18);
+                g.DrawString($"Node {dr.G.EndNode}", fnt, Brushes.Black, right - 50, midY - 18);
+                double dcr = dr.Allow > 0 ? dr.Defl / dr.Allow : 0;
+                g.DrawString($"Deflection Group: {dr.G.Name} | Combination: {dr.G.ServiceCombo} | {(dr.G.Gravity ? "Gravity" : "Normal to chord")} | DCR = {dcr:0.###}", fntB, Brushes.DarkBlue, 10, 10);
+                g.DrawRectangle(Pens.Black, 0, 0, width - 1, height - 1);
+            }
+            return bmp;
         }
 
         private Bitmap CreateDiagramBitmap(string forceType, string comboName, Line criticalLine, int width, int height)
@@ -1148,6 +1231,167 @@ namespace FreeBodySolver.UI
                             pdfDoc.Add(new Paragraph($"RESULT EVALUATION: Max DCR = {final_dcr:0.000} {(final_dcr > 1.0 ? "-> FAIL (Section Capacity Exceeded)" : "-> PASS (Design Complies with AISI Standards)")}", resultFont));
         }
 
+        private bool summaryA1;
+
+        private void AddDcrDiagram(Document pdfDoc, bool useA1)
+        {
+            float oz = viewZoom; PointF op = viewPan; bool osel = diagSelected;
+            viewZoom = 1f; viewPan = PointF.Empty; diagSelected = false;
+            try
+            {
+                bool rotDcr = !useA1 && (nodes.Values.Max(v => v.X) - nodes.Values.Min(v => v.X)) > (nodes.Values.Max(v => v.Y) - nodes.Values.Min(v => v.Y)); if (rotDcr) { float asp = (nodes.Values.Max(v => v.X) - nodes.Values.Min(v => v.X)) / Math.Max(1e-3f, nodes.Values.Max(v => v.Y) - nodes.Values.Min(v => v.Y)); paintW = 1100; paintH = (int)Math.Min(700f, Math.Max(380f, (1100f - 140f) / asp + 180f)); }
+                using (var dbmp = new Bitmap(paintW > 0 ? paintW : Math.Max(300, diagramCanvas.Width), paintH > 0 ? paintH : Math.Max(200, diagramCanvas.Height)))
+                {
+                    using (var gb = Graphics.FromImage(dbmp)) { gb.Clear(Color.White); DiagramCanvas_Paint(diagramCanvas, new PaintEventArgs(gb, new System.Drawing.Rectangle(0, 0, dbmp.Width, dbmp.Height))); }
+                    if (rotDcr) dbmp.RotateFlip(RotateFlipType.Rotate270FlipNone);
+                    using (var dms = new MemoryStream())
+                    {
+                        dbmp.Save(dms, System.Drawing.Imaging.ImageFormat.Png);
+                        var dimg = iTextSharp.text.Image.GetInstance(dms.ToArray());
+                        dimg.ScaleToFit(pdfDoc.PageSize.Width - pdfDoc.LeftMargin - pdfDoc.RightMargin - 20f, rotDcr ? 640f : 420f);
+                        dimg.Alignment = Element.ALIGN_CENTER;
+                        pdfDoc.Add(dimg);
+                    }
+                }
+            }
+            finally { paintW = -1; paintH = -1; viewZoom = oz; viewPan = op; diagSelected = osel; diagramCanvas.Invalidate(); }
+        }
+
+        private void ExportSummaryPdf(AnalysisResultSet cache, string fileName, bool useA1)
+        {
+            summaryA1 = useA1;
+            Form busy = ShowBusy();
+            try
+            {
+                Stream s = useA1 ? (Stream)new MemoryStream() : new FileStream(fileName, FileMode.Create);
+                try
+                {
+                    var doc = new Document(PageSize.A4, 30, 30, 40, 40);
+                    PdfWriter.GetInstance(doc, s);
+                    doc.Open();
+                    WriteTabularReport(doc, cache);
+                    doc.Close();
+                    if (useA1) FreeBodySolver.Core.PdfA1Composer.Compose(((MemoryStream)s).ToArray(), fileName);
+                }
+                finally { s.Dispose(); }
+                busy.Close();
+                MessageBox.Show($"Report generated successfully:\n{fileName}", "Report Complete", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+            catch (Exception ex) { busy.Close(); MessageBox.Show($"Error creating PDF: {ex.Message}", "Error", MessageBoxButtons.OK, MessageBoxIcon.Error); }
+            finally { busy.Dispose(); }
+        }
+
+        private Form ShowBusy()
+        {
+            var f = new Form { Text = "Report", FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterParent, ControlBox = false, ShowInTaskbar = false, ClientSize = new Size(340, 80) };
+            f.Controls.Add(new Label { Text = "Creating PDF report, please wait...", Left = 15, Top = 12, Width = 310 });
+            f.Controls.Add(new ProgressBar { Style = ProgressBarStyle.Marquee, MarqueeAnimationSpeed = 30, Left = 15, Top = 40, Width = 310, Height = 22 });
+            f.Show(this);
+            f.Refresh();
+            Application.DoEvents();
+            return f;
+        }
+
+        private void WriteTabularReport(Document doc, AnalysisResultSet cache)
+        {
+            var titleFont = FontFactory.GetFont(FontFactory.HELVETICA_BOLD, 15, BaseColor.DARK_GRAY);
+            var secFont = FontFactory.GetFont(FontFactory.HELVETICA_BOLD, 11, BaseColor.BLACK);
+            var normalFont = FontFactory.GetFont(FontFactory.HELVETICA, 8, BaseColor.BLACK);
+            var boldFont = FontFactory.GetFont(FontFactory.HELVETICA_BOLD, 8, BaseColor.BLACK);
+            var mathFont = FontFactory.GetFont(FontFactory.COURIER, 10, BaseColor.BLUE);
+            var subFont = FontFactory.GetFont(FontFactory.HELVETICA, 7, BaseColor.BLACK);
+            var symbolFont = FontFactory.GetFont(FontFactory.SYMBOL, 10, BaseColor.BLACK);
+            bool imp = FemSolver.IsImperial;
+            string uL = imp ? "ft" : "m", uD = imp ? "in" : "mm", uF = imp ? "kip" : "kN", uM = imp ? "kip-ft" : "kNm", uW = imp ? "kip/ft" : "kN/m";
+            double dMult = imp ? 12.0 : 1000.0;
+            int segs = cache.Segments;
+            int secNo = 0;
+            Action<string> Sec = t => { doc.Add(new Paragraph($"{++secNo}. {t}", secFont) { SpacingBefore = 10f, SpacingAfter = 4f }); };
+            Func<string[], float[], PdfPTable> Tbl = (heads, widths) =>
+            {
+                var t = new PdfPTable(heads.Length) { WidthPercentage = 100, HeaderRows = 1 };
+                if (widths != null) t.SetWidths(widths);
+                foreach (var h in heads) t.AddCell(new PdfPCell(new Phrase(h, boldFont)) { BackgroundColor = BaseColor.LIGHT_GRAY, HorizontalAlignment = Element.ALIGN_CENTER, Padding = 3 });
+                return t;
+            };
+            Action<PdfPTable, string> Cell = (t, s) => t.AddCell(new PdfPCell(new Phrase(s ?? "", normalFont)) { HorizontalAlignment = Element.ALIGN_CENTER, Padding = 3 });
+            Func<LoadDirection, string> DirTxt = d => d.ToString();
+            var nodeLoadsSafe = NodeLoads ?? new Dictionary<int, List<LoadEntry>>();
+            var lineLoadsSafe = lineLoads ?? new Dictionary<int, List<LoadEntry>>();
+
+            doc.Add(new Paragraph("AISI S100-16 DESIGN REPORT", titleFont) { Alignment = Element.ALIGN_CENTER });
+            doc.Add(new Paragraph($"Model: {cache.ModelName}    Analysis: {cache.AnalysisTime:dd.MM.yyyy HH:mm}", normalFont) { Alignment = Element.ALIGN_CENTER });
+
+            doc.Add(new Paragraph("UNITS", secFont) { SpacingBefore = 10f });
+            doc.Add(new Paragraph($"Length: {uL}    Section dimensions: mm    Displacement: {uD}    Force: {uF}    Moment: {uM}    Distributed load: {uW}    Stress: MPa", normalFont));
+            var comboKeys = results.Keys.ToList();
+            int nLrfd = comboKeys.Count(k => k.StartsWith("LRFD")), nServ = comboKeys.Count(k => k.StartsWith("SERV"));
+            double maxDcr = allLineDCRs.Count == 0 ? 0 : allLineDCRs.Values.Where(a => a != null && a.Length > 0).Select(a => a.Max()).DefaultIfEmpty(0).Max();
+            doc.Add(new Paragraph("ANALYSIS RESULT", secFont) { SpacingBefore = 10f });
+            doc.Add(new Paragraph($"Method: 2D linear-elastic frame analysis (direct stiffness), AISI S100-16 DSM checks.", normalFont));
+            doc.Add(new Paragraph($"Model: {nodes.Count} nodes, {lines.Count} lines, {(cache.Supports?.Count ?? 0)} supported nodes, {segs} segments per line.", normalFont));
+            doc.Add(new Paragraph($"Load cases: {comboKeys.Count - nLrfd - nServ}, LRFD combinations: {nLrfd}, SERV combinations: {nServ}.", normalFont));
+            doc.Add(new Paragraph($"Maximum DCR: {maxDcr:0.000} - {(maxDcr > 1.0 ? "NOT OK" : "OK")}", boldFont));
+
+            // Sections used
+            doc.NewPage();
+            FreeBodySolver.Core.ReportSectionPages.Write(doc, lines, profileProps, titleFont, boldFont, normalFont, mathFont);
+
+            // Model overview
+            doc.NewPage();
+            FreeBodySolver.Core.ReportModelPages.Write(doc, nodes, lines, cache.Supports, lineLoadsSafe, nodeLoadsSafe, titleFont, secFont, normalFont, !summaryA1, deflectionGroups, Dims);
+            doc.NewPage();
+            doc.Add(new Paragraph("DCR DIAGRAM", secFont));
+            AddDcrDiagram(doc, summaryA1);
+            doc.NewPage();
+            doc.Add(new Paragraph("DEFORMED SHAPES", secFont));
+            {
+                var defLine = lines.FirstOrDefault();
+                foreach (var cn in results.Keys.OrderBy(k => k.StartsWith("LRFD") ? 1 : k.StartsWith("SERV") ? 2 : 0))
+                {
+                    if (defLine == null) break;
+                    using (Bitmap bmp = CreateDiagramBitmap("D", cn, defLine, 1200, 520))
+                    using (var ms = new MemoryStream())
+                    {
+                        bmp.Save(ms, System.Drawing.Imaging.ImageFormat.Png);
+                        var img = iTextSharp.text.Image.GetInstance(ms.ToArray());
+                        img.ScaleToFit(doc.PageSize.Width - doc.LeftMargin - doc.RightMargin, 330f);
+                        img.Alignment = Element.ALIGN_CENTER;
+                        doc.Add(new Paragraph(cn, boldFont) { SpacingBefore = 6f });
+                        doc.Add(img);
+                    }
+                }
+            }
+            doc.NewPage();
+
+            // Internal force diagrams
+            {
+                Line diagLine = null; double diagMax = -1;
+                foreach (var ln in lines) if (allLineDCRs.ContainsKey(ln.Id)) { double mv = GovMax(ln.Id, allLineDCRs[ln.Id]); if (mv > diagMax) { diagMax = mv; diagLine = ln; } }
+                if (diagLine == null) diagLine = lines.FirstOrDefault();
+                var fTypes = new[] { Tuple.Create("N", "Axial Force N"), Tuple.Create("Vz", "Shear Vz"), Tuple.Create("My", "Moment My"), Tuple.Create("Vy", "Shear Vy"), Tuple.Create("Mz", "Moment Mz") };
+                foreach (var cn in results.Keys.OrderBy(k => k.StartsWith("LRFD") ? 1 : k.StartsWith("SERV") ? 2 : 0))
+                {
+                    if (diagLine == null) break;
+                    doc.NewPage();
+                    doc.Add(new Paragraph($"INTERNAL FORCES - {cn}", secFont));
+                    foreach (var ft in fTypes)
+                    {
+                        using (Bitmap bmp = CreateDiagramBitmap(ft.Item1, cn, diagLine, 1200, 420))
+                        using (var ms = new MemoryStream())
+                        {
+                            bmp.Save(ms, System.Drawing.Imaging.ImageFormat.Png);
+                            var img = iTextSharp.text.Image.GetInstance(ms.ToArray());
+                            img.ScaleToFit(doc.PageSize.Width - doc.LeftMargin - doc.RightMargin, 140f);
+                            img.Alignment = Element.ALIGN_CENTER;
+                            doc.Add(new Paragraph(ft.Item2, boldFont) { SpacingBefore = 4f });
+                            doc.Add(img);
+                        }
+                    }
+                }
+            }
+        }
+
         private void ExportToPdf()
         {
             if (lines.Count == 0 || allLineDCRs.Count == 0)
@@ -1178,7 +1422,7 @@ namespace FreeBodySolver.UI
             {
                 if (allLineDCRs.ContainsKey(line.Id))
                 {
-                    double maxForLine = allLineDCRs[line.Id].Max();
+                    double maxForLine = GovMax(line.Id, allLineDCRs[line.Id]);
                     if (maxForLine > globalMaxDCR)
                     {
                         globalMaxDCR = maxForLine;
@@ -1203,9 +1447,12 @@ namespace FreeBodySolver.UI
 
                 if (sfd.ShowDialog() == DialogResult.OK)
                 {
-                    bool? paperA1 = FreeBodySolver.Core.PdfA1Composer.AskPaperSize(this);
+                    bool extended;
+                    bool? paperA1 = FreeBodySolver.Core.PdfA1Composer.AskReportOptions(this, true, out extended);
                     if (paperA1 == null) return;
                     bool useA1 = paperA1.Value;
+                    if (!extended) { ExportSummaryPdf(cache, sfd.FileName, useA1); return; }
+                    Form busy = ShowBusy();
                     try
                     {
                         Document pdfDoc = new Document(PageSize.A4, 30, 30, 40, 40);
@@ -1231,32 +1478,11 @@ namespace FreeBodySolver.UI
                         pdfDoc.Add(new Paragraph("\n"));
 
                         pdfDoc.NewPage();
-                        FreeBodySolver.Core.ReportModelPages.Write(pdfDoc, nodes, lines, cache.Supports, lineLoads, NodeLoads, titleFont, boldFont, normalFont, !useA1);
+                        FreeBodySolver.Core.ReportModelPages.Write(pdfDoc, nodes, lines, cache.Supports, lineLoads, NodeLoads, titleFont, boldFont, normalFont, !useA1, deflectionGroups);
                         pdfDoc.NewPage();
                         pdfDoc.Add(new Paragraph("AISI CHECK - CAPACITY RATIOS (DCR)", titleFont));
                         pdfDoc.Add(new Paragraph("Maximum demand/capacity ratio along each member. Labels show the maximum DCR of each line.", normalFont));
-                        {
-                            float oz = viewZoom; PointF op = viewPan; bool osel = diagSelected;
-                            viewZoom = 1f; viewPan = PointF.Empty; diagSelected = false;
-                            try
-                            {
-                                bool rotDcr = !useA1 && (nodes.Values.Max(v => v.X) - nodes.Values.Min(v => v.X)) > (nodes.Values.Max(v => v.Y) - nodes.Values.Min(v => v.Y)); if (rotDcr) { float asp = (nodes.Values.Max(v => v.X) - nodes.Values.Min(v => v.X)) / Math.Max(1e-3f, nodes.Values.Max(v => v.Y) - nodes.Values.Min(v => v.Y)); paintW = 1100; paintH = (int)Math.Min(700f, Math.Max(380f, (1100f - 140f) / asp + 180f)); }
-                                using (var dbmp = new Bitmap(paintW > 0 ? paintW : Math.Max(300, diagramCanvas.Width), paintH > 0 ? paintH : Math.Max(200, diagramCanvas.Height)))
-                                {
-                                    using (var gb = Graphics.FromImage(dbmp)) { gb.Clear(Color.White); DiagramCanvas_Paint(diagramCanvas, new PaintEventArgs(gb, new System.Drawing.Rectangle(0, 0, dbmp.Width, dbmp.Height))); }
-                                    if (rotDcr) dbmp.RotateFlip(RotateFlipType.Rotate270FlipNone);
-                                    using (var dms = new MemoryStream())
-                                    {
-                                        dbmp.Save(dms, System.Drawing.Imaging.ImageFormat.Png);
-                                        var dimg = iTextSharp.text.Image.GetInstance(dms.ToArray());
-                                        dimg.ScaleToFit(pdfDoc.PageSize.Width - pdfDoc.LeftMargin - pdfDoc.RightMargin - 20f, rotDcr ? 640f : 420f);
-                                        dimg.Alignment = Element.ALIGN_CENTER;
-                                        pdfDoc.Add(dimg);
-                                    }
-                                }
-                            }
-                            finally { paintW = -1; paintH = -1; viewZoom = oz; viewPan = op; diagSelected = osel; diagramCanvas.Invalidate(); }
-                        }
+                        AddDcrDiagram(pdfDoc, useA1);
                         pdfDoc.NewPage();
                         FreeBodySolver.Core.ReportSectionPages.Write(pdfDoc, lines, profileProps, titleFont, boldFont, normalFont, mathFont);
                         pdfDoc.Add(new Paragraph("OVERALL MODEL SUMMARY RESULTS TABLE", subTitleFont));
@@ -1305,12 +1531,13 @@ namespace FreeBodySolver.UI
                                 table.AddCell(new PdfPCell(new Phrase(l_caps[i], normalFont)) { HorizontalAlignment = Element.ALIGN_CENTER, Padding = 5 });
                                 table.AddCell(new PdfPCell(new Phrase(l_forms[i], normalFont)) { HorizontalAlignment = Element.ALIGN_CENTER, Padding = 5 });
 
-                                PdfPCell dcrCell = new PdfPCell(new Phrase(l_dcrs[i].ToString("0.###") + (IsServ(currentLine.Id, i) ? " SERV" : ""), normalFont));
+                                PdfPCell dcrCell = new PdfPCell(new Phrase(DcrText(currentLine.Id, i, l_dcrs[i]), normalFont));
                                 dcrCell.HorizontalAlignment = Element.ALIGN_CENTER;
                                 dcrCell.Padding = 5;
 
-                                if (l_dcrs[i] > 1.0) dcrCell.BackgroundColor = new BaseColor(255, 150, 150);
-                                else if (l_dcrs[i] > 0) dcrCell.BackgroundColor = new BaseColor(150, 255, 150);
+                                double pgv = Gov(currentLine.Id, i, l_dcrs[i]);
+                                if (pgv > 1.0) dcrCell.BackgroundColor = new BaseColor(255, 150, 150);
+                                else if (pgv > 0) dcrCell.BackgroundColor = new BaseColor(150, 255, 150);
 
                                 table.AddCell(dcrCell);
                             }
@@ -1318,6 +1545,41 @@ namespace FreeBodySolver.UI
 
                         pdfDoc.Add(table);
                         pdfDoc.Add(new Paragraph("\n"));
+
+                        if (deflResults.Count > 0)
+                        {
+                            string dUnit = FemSolver.IsImperial ? "in" : "mm";
+                            string lUnit = FemSolver.IsImperial ? "ft" : "m";
+                            pdfDoc.Add(new Paragraph("=== DEFLECTION (SERVICEABILITY) CHECKS ===", boldFont));
+                            pdfDoc.Add(new Paragraph("Deflection is measured relative to the chord connecting the group's start and end nodes. Gravity: vertical component; otherwise normal to the Start-End axis. DCR = δmax / δallow.", normalFont));
+                            pdfDoc.Add(new Paragraph("\n"));
+                            var dt = new PdfPTable(9) { WidthPercentage = 100 };
+                            dt.SetWidths(new float[] { 1f, 1.1f, 2.2f, 1f, 1f, 1.1f, 1.2f, 1.2f, 0.9f });
+                            foreach (var h in new[] { "Group", "Nodes", "Service Combo", $"Span [{lUnit}]", "Direction", "Limit", $"δmax [{dUnit}]", $"δallow [{dUnit}]", "DCR" })
+                                dt.AddCell(new PdfPCell(new Phrase(h, boldFont)) { BackgroundColor = new BaseColor(220, 220, 220), HorizontalAlignment = Element.ALIGN_CENTER, Padding = 4 });
+                            foreach (var dr in deflResults)
+                            {
+                                double dDcr = dr.Allow > 0 ? dr.Defl / dr.Allow : 0;
+                                string lim = dr.G.UseRatio ? "L/" + dr.G.Limit.ToString("0.##") : dr.G.Limit.ToString("0.###") + " " + dUnit;
+                                string nds = dr.G.StartNode + "-" + dr.G.EndNode;
+                                string[] vals = { dr.G.Name, nds, dr.G.ServiceCombo, dr.Span.ToString("0.###"), dr.G.Gravity ? "Gravity" : "Normal", lim, dr.Defl.ToString("0.###"), dr.Allow.ToString("0.###"), dDcr.ToString("0.###") };
+                                for (int c = 0; c < vals.Length; c++)
+                                {
+                                    var cell = new PdfPCell(new Phrase(vals[c] ?? "", normalFont)) { HorizontalAlignment = Element.ALIGN_CENTER, Padding = 4 };
+                                    if (c == vals.Length - 1) cell.BackgroundColor = dDcr > 1.0 ? new BaseColor(255, 150, 150) : new BaseColor(150, 255, 150);
+                                    dt.AddCell(cell);
+                                }
+                            }
+                            pdfDoc.Add(dt);
+                            foreach (var dr in deflResults)
+                            {
+                                if (dr.LineId < 0) continue;
+                                double dDcr = dr.Allow > 0 ? dr.Defl / dr.Allow : 0;
+                                string allowTxt = dr.G.UseRatio ? $"δallow = L / {dr.G.Limit:0.##} = {dr.Span:0.###} {lUnit} / {dr.G.Limit:0.##} = {dr.Allow:0.###} {dUnit}" : $"δallow = {dr.Allow:0.###} {dUnit} (absolute)";
+                                pdfDoc.Add(new Paragraph($"{dr.G.Name}: {allowTxt}; δmax = {dr.Defl:0.###} {dUnit} at Line {dr.LineId}, x = {dr.X:0.###} {lUnit}; DCR = {dr.Defl:0.###} / {dr.Allow:0.###} = {dDcr:0.###} → {(dDcr <= 1.0 ? "OK" : "NOT OK")}", normalFont));
+                            }
+                            pdfDoc.Add(new Paragraph("\n"));
+                        }
 
                         var detailLocs = new List<Tuple<Line, int, string>>();
                         foreach (var rptLine in lines)
@@ -1384,12 +1646,15 @@ namespace FreeBodySolver.UI
 
                         pdfDoc.Close();
                         if (useA1) FreeBodySolver.Core.PdfA1Composer.Compose(((MemoryStream)a4Stream).ToArray(), sfd.FileName);
+                        busy.Close();
                         MessageBox.Show($"Report generated successfully:\n{sfd.FileName}", "Report Complete", MessageBoxButtons.OK, MessageBoxIcon.Information);
                     }
                     catch (Exception ex)
                     {
+                        busy.Close();
                         MessageBox.Show($"Error creating PDF: {ex.Message}", "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
                     }
+                    finally { busy.Dispose(); }
                 }
             }
         }
@@ -1411,7 +1676,7 @@ namespace FreeBodySolver.UI
         private ComboBox cmbCombo;
         private Label lblInfo, lblValid;
 
-        public DeflectionGroupsForm(List<DeflectionGroup> groups, Dictionary<int, PointF> nodes, Func<List<int>> getSelectedNodes, IEnumerable<string> comboNames)
+        public DeflectionGroupsForm(List<DeflectionGroup> groups, Dictionary<int, PointF> nodes, Func<List<int>> getSelectedNodes, IEnumerable<string> comboNames, int selectIndex = 0)
         {
             this.target = groups;
             this.nodes = nodes;
@@ -1461,7 +1726,7 @@ namespace FreeBodySolver.UI
             cmbCombo.TextChanged += (s, e) => SaveSelected();
             chkGravity.CheckedChanged += (s, e) => SaveSelected();
             rbRatio.CheckedChanged += (s, e) => SaveSelected();
-            RefreshList(groups.Count > 0 ? 0 : -1);
+            RefreshList(groups.Count > 0 ? (selectIndex >= 0 && selectIndex < groups.Count ? selectIndex : 0) : -1);
         }
 
         private DeflectionGroup Current() { return lst.SelectedIndex >= 0 && lst.SelectedIndex < groups.Count ? groups[lst.SelectedIndex] : null; }
@@ -1481,7 +1746,8 @@ namespace FreeBodySolver.UI
             int s0 = sel[0], e0 = sel[1];
             var a = nodes[s0]; var b = nodes[e0];
             if (a.X > b.X || (Math.Abs(a.X - b.X) < 1e-9 && a.Y > b.Y)) { s0 = sel[1]; e0 = sel[0]; }
-            string def = cmbCombo.Items.Cast<object>().Select(o => o.ToString()).FirstOrDefault(n => n.StartsWith("Basic:")) ?? "";
+            var allNames = cmbCombo.Items.Cast<object>().Select(o => o.ToString()).ToList();
+            string def = allNames.FirstOrDefault(n => n.StartsWith("SERV")) ?? allNames.FirstOrDefault(n => n.StartsWith("Basic:")) ?? "";
             var g = new DeflectionGroup { Name = "DG" + (groups.Count + 1), StartNode = s0, EndNode = e0, ServiceCombo = def };
             g.RefreshInternalNodes(nodes);
             groups.Add(g); RefreshList(groups.Count - 1);

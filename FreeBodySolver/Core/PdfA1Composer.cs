@@ -32,17 +32,37 @@ namespace FreeBodySolver.Core
 
         public static bool? AskPaperSize(System.Windows.Forms.IWin32Window owner)
         {
-            using (var f = new System.Windows.Forms.Form { Text = "Paper Size", FormBorderStyle = System.Windows.Forms.FormBorderStyle.FixedDialog, StartPosition = System.Windows.Forms.FormStartPosition.CenterParent, MaximizeBox = false, MinimizeBox = false, ShowInTaskbar = false, ClientSize = new System.Drawing.Size(340, 130) })
+            bool ext;
+            return AskReportOptions(owner, false, out ext);
+        }
+
+        public static bool? AskReportOptions(System.Windows.Forms.IWin32Window owner, bool showType, out bool extended)
+        {
+            extended = false;
+            using (var f = new System.Windows.Forms.Form { Text = "Report Options", FormBorderStyle = System.Windows.Forms.FormBorderStyle.FixedDialog, StartPosition = System.Windows.Forms.FormStartPosition.CenterParent, MaximizeBox = false, MinimizeBox = false, ShowInTaskbar = false, ClientSize = new System.Drawing.Size(340, showType ? 210 : 130) })
             {
                 var gb = new System.Windows.Forms.GroupBox { Text = "Paper size", Location = new System.Drawing.Point(12, 8), Size = new System.Drawing.Size(316, 72) };
                 var a4 = new System.Windows.Forms.RadioButton { Text = "A4 (portrait)", Checked = true, Location = new System.Drawing.Point(14, 20), AutoSize = true };
                 var a1 = new System.Windows.Forms.RadioButton { Text = "A1 (A4 pages placed from top-left)", Location = new System.Drawing.Point(14, 44), AutoSize = true };
                 gb.Controls.Add(a4); gb.Controls.Add(a1);
-                var ok = new System.Windows.Forms.Button { Text = "OK", DialogResult = System.Windows.Forms.DialogResult.OK, Location = new System.Drawing.Point(172, 92), Size = new System.Drawing.Size(75, 26) };
-                var cancel = new System.Windows.Forms.Button { Text = "Cancel", DialogResult = System.Windows.Forms.DialogResult.Cancel, Location = new System.Drawing.Point(253, 92), Size = new System.Drawing.Size(75, 26) };
-                f.Controls.Add(gb); f.Controls.Add(ok); f.Controls.Add(cancel);
+                f.Controls.Add(gb);
+                System.Windows.Forms.RadioButton rbExt = null;
+                int by = 92;
+                if (showType)
+                {
+                    var gt = new System.Windows.Forms.GroupBox { Text = "Report type", Location = new System.Drawing.Point(12, 86), Size = new System.Drawing.Size(316, 72) };
+                    var rbSum = new System.Windows.Forms.RadioButton { Text = "Summary", Checked = true, Location = new System.Drawing.Point(14, 20), AutoSize = true };
+                    rbExt = new System.Windows.Forms.RadioButton { Text = "Extended", Location = new System.Drawing.Point(14, 44), AutoSize = true };
+                    gt.Controls.Add(rbSum); gt.Controls.Add(rbExt);
+                    f.Controls.Add(gt);
+                    by = 172;
+                }
+                var ok = new System.Windows.Forms.Button { Text = "OK", DialogResult = System.Windows.Forms.DialogResult.OK, Location = new System.Drawing.Point(172, by), Size = new System.Drawing.Size(75, 26) };
+                var cancel = new System.Windows.Forms.Button { Text = "Cancel", DialogResult = System.Windows.Forms.DialogResult.Cancel, Location = new System.Drawing.Point(253, by), Size = new System.Drawing.Size(75, 26) };
+                f.Controls.Add(ok); f.Controls.Add(cancel);
                 f.AcceptButton = ok; f.CancelButton = cancel;
                 if (f.ShowDialog(owner) != System.Windows.Forms.DialogResult.OK) return null;
+                extended = rbExt != null && rbExt.Checked;
                 return a1.Checked;
             }
         }

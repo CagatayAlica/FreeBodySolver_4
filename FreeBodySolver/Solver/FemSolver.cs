@@ -147,51 +147,7 @@ namespace FreeBodySolver.Solver
             foreach (var kv in lineLoads) foreach (var ld in kv.Value) uniqueGroups.Add(ld.Group);
             if (uniqueGroups.Count == 0) throw new InvalidOperationException("Sistemde çözülecek herhangi bir yük bulunamadı.");
 
-            var allCombos = new List<LoadCombo>();
-            foreach (var g in uniqueGroups) allCombos.Add(new LoadCombo($"Basic: {g}", new Dictionary<string, double> { { g, 1.0 } }));
-
-            // Tam LRFD Kombinasyon Seti
-            allCombos.Add(new LoadCombo("LRFD 1: 1.4D",
-                new Dictionary<string, double> { { "Dead Load", 1.4 } }));
-
-            allCombos.Add(new LoadCombo("LRFD 2: 1.2D + 1.6L + 0.5S",
-                new Dictionary<string, double> { { "Dead Load", 1.2 }, { "Live Load", 1.6 }, { "Snow Load", 0.5 } }));
-
-            allCombos.Add(new LoadCombo("LRFD 3: 1.2D + 1.6S + 1.0L",
-                new Dictionary<string, double> { { "Dead Load", 1.2 }, { "Snow Load", 1.6 }, { "Live Load", 1.0 } }));
-
-            allCombos.Add(new LoadCombo("LRFD 4: 1.2D + 1.0W_pres + 1.0L + 0.5S",
-                new Dictionary<string, double> { { "Dead Load", 1.2 }, { "WindLoadPressure", 1.0 }, { "Live Load", 1.0 }, { "Snow Load", 0.5 } }));
-
-            allCombos.Add(new LoadCombo("LRFD 5: 1.2D + 1.0W_suc + 1.0L + 0.5S",
-                new Dictionary<string, double> { { "Dead Load", 1.2 }, { "WindLoadSuction", 1.0 }, { "Live Load", 1.0 }, { "Snow Load", 0.5 } }));
-
-            allCombos.Add(new LoadCombo("LRFD 6: 0.9D + 1.0W_pres",
-                new Dictionary<string, double> { { "Dead Load", 0.9 }, { "WindLoadPressure", 1.0 } }));
-
-            allCombos.Add(new LoadCombo("LRFD 7: 0.9D + 1.0W_suc",
-                new Dictionary<string, double> { { "Dead Load", 0.9 }, { "WindLoadSuction", 1.0 } }));
-
-            allCombos.Add(new LoadCombo("LRFD 8: 1.2D + 1.6Lr + 1.0L",
-                new Dictionary<string, double> { { "Dead Load", 1.2 }, { "Roof Live Load", 1.6 }, { "Live Load", 1.0 } }));
-
-            allCombos.Add(new LoadCombo("LRFD 9: 1.2D + 1.0W_pres + 1.0L + 0.5Lr",
-                new Dictionary<string, double> { { "Dead Load", 1.2 }, { "WindLoadPressure", 1.0 }, { "Live Load", 1.0 }, { "Roof Live Load", 0.5 } }));
-
-            allCombos.Add(new LoadCombo("LRFD 10: 1.2D + 1.0W_suc + 1.0L + 0.5Lr",
-                new Dictionary<string, double> { { "Dead Load", 1.2 }, { "WindLoadSuction", 1.0 }, { "Live Load", 1.0 }, { "Roof Live Load", 0.5 } }));
-
-            var liveGroups = uniqueGroups.Where(u => u == "Live Load" || u.StartsWith("Live Load ")).ToList();
-            foreach (var cb in allCombos)
-            {
-                if (cb.Name.StartsWith("Basic:") || !cb.Factors.TryGetValue("Live Load", out double lf)) continue;
-                foreach (var lg in liveGroups) if (!cb.Factors.ContainsKey(lg)) cb.Factors[lg] = lf;
-            }
-
-            foreach (var cb in allCombos.ToList())
-                if (cb.Factors.ContainsKey("Dead Load") && !cb.Factors.ContainsKey("Self")) cb.Factors["Self"] = cb.Factors["Dead Load"];
-
-            var activeCombos = allCombos.Where(c => c.Factors.Keys.Any(k => uniqueGroups.Contains(k))).ToList();
+            var activeCombos = BuildCombos(uniqueGroups);
             LastSolvedCombos.Clear();
             var resultsByCombo = new Dictionary<string, (double[] U, double[] R)>();
 
@@ -324,6 +280,49 @@ namespace FreeBodySolver.Solver
                 for (int k = i - 1; k >= 0; k--) a[k, n] -= a[k, i] * x[i];
             }
             return x;
+        }
+
+        public static List<LoadCombo> BuildCombos(IEnumerable<string> groups)
+        {
+            var uniqueGroups = new HashSet<string>(groups.Where(g => !string.IsNullOrEmpty(g)));
+            var allCombos = new List<LoadCombo>();
+            foreach (var g in uniqueGroups) allCombos.Add(new LoadCombo($"Basic: {g}", new Dictionary<string, double> { { g, 1.0 } }));
+
+            // Tam LRFD Kombinasyon Seti
+            allCombos.Add(new LoadCombo("LRFD 1: 1.4D", new Dictionary<string, double> { { "Dead Load", 1.4 } }));
+            allCombos.Add(new LoadCombo("LRFD 2: 1.2D + 1.6L + 0.5S", new Dictionary<string, double> { { "Dead Load", 1.2 }, { "Live Load", 1.6 }, { "Snow Load", 0.5 } }));
+            allCombos.Add(new LoadCombo("LRFD 3: 1.2D + 1.6S + 1.0L", new Dictionary<string, double> { { "Dead Load", 1.2 }, { "Snow Load", 1.6 }, { "Live Load", 1.0 } }));
+            allCombos.Add(new LoadCombo("LRFD 4: 1.2D + 1.0W_pres + 1.0L + 0.5S", new Dictionary<string, double> { { "Dead Load", 1.2 }, { "WindLoadPressure", 1.0 }, { "Live Load", 1.0 }, { "Snow Load", 0.5 } }));
+            allCombos.Add(new LoadCombo("LRFD 5: 1.2D + 1.0W_suc + 1.0L + 0.5S", new Dictionary<string, double> { { "Dead Load", 1.2 }, { "WindLoadSuction", 1.0 }, { "Live Load", 1.0 }, { "Snow Load", 0.5 } }));
+            allCombos.Add(new LoadCombo("LRFD 6: 0.9D + 1.0W_pres", new Dictionary<string, double> { { "Dead Load", 0.9 }, { "WindLoadPressure", 1.0 } }));
+            allCombos.Add(new LoadCombo("LRFD 7: 0.9D + 1.0W_suc", new Dictionary<string, double> { { "Dead Load", 0.9 }, { "WindLoadSuction", 1.0 } }));
+            allCombos.Add(new LoadCombo("LRFD 8: 1.2D + 1.6Lr + 1.0L", new Dictionary<string, double> { { "Dead Load", 1.2 }, { "Roof Live Load", 1.6 }, { "Live Load", 1.0 } }));
+            allCombos.Add(new LoadCombo("LRFD 9: 1.2D + 1.0W_pres + 1.0L + 0.5Lr", new Dictionary<string, double> { { "Dead Load", 1.2 }, { "WindLoadPressure", 1.0 }, { "Live Load", 1.0 }, { "Roof Live Load", 0.5 } }));
+            allCombos.Add(new LoadCombo("LRFD 10: 1.2D + 1.0W_suc + 1.0L + 0.5Lr", new Dictionary<string, double> { { "Dead Load", 1.2 }, { "WindLoadSuction", 1.0 }, { "Live Load", 1.0 }, { "Roof Live Load", 0.5 } }));
+
+            // Servis Kombinasyonlari (ASCE 7 Commentary App. C / ASD 2.4 temelli)
+            allCombos.Add(new LoadCombo("SERV 1: D + L", new Dictionary<string, double> { { "Dead Load", 1.0 }, { "Live Load", 1.0 } }));
+            allCombos.Add(new LoadCombo("SERV 2: D + Lr", new Dictionary<string, double> { { "Dead Load", 1.0 }, { "Roof Live Load", 1.0 } }));
+            allCombos.Add(new LoadCombo("SERV 3: D + S", new Dictionary<string, double> { { "Dead Load", 1.0 }, { "Snow Load", 1.0 } }));
+            allCombos.Add(new LoadCombo("SERV 4: D + 0.75L + 0.75Lr", new Dictionary<string, double> { { "Dead Load", 1.0 }, { "Live Load", 0.75 }, { "Roof Live Load", 0.75 } }));
+            allCombos.Add(new LoadCombo("SERV 5: D + 0.75L + 0.75S", new Dictionary<string, double> { { "Dead Load", 1.0 }, { "Live Load", 0.75 }, { "Snow Load", 0.75 } }));
+            allCombos.Add(new LoadCombo("SERV 6: D + 0.5L + 0.7W_pres", new Dictionary<string, double> { { "Dead Load", 1.0 }, { "Live Load", 0.5 }, { "WindLoadPressure", 0.7 } }));
+            allCombos.Add(new LoadCombo("SERV 7: D + 0.5L + 0.7W_suc", new Dictionary<string, double> { { "Dead Load", 1.0 }, { "Live Load", 0.5 }, { "WindLoadSuction", 0.7 } }));
+            allCombos.Add(new LoadCombo("SERV 8: L", new Dictionary<string, double> { { "Live Load", 1.0 } }));
+            allCombos.Add(new LoadCombo("SERV 9: 0.42W_pres (10 yr)", new Dictionary<string, double> { { "WindLoadPressure", 0.42 } }));
+            allCombos.Add(new LoadCombo("SERV 10: 0.42W_suc (10 yr)", new Dictionary<string, double> { { "WindLoadSuction", 0.42 } }));
+
+            var liveGroups = uniqueGroups.Where(u => u == "Live Load" || u.StartsWith("Live Load ")).ToList();
+            foreach (var cb in allCombos)
+            {
+                if (cb.Name.StartsWith("Basic:") || !cb.Factors.TryGetValue("Live Load", out double lf)) continue;
+                foreach (var lg in liveGroups) if (!cb.Factors.ContainsKey(lg)) cb.Factors[lg] = lf;
+            }
+
+            foreach (var cb in allCombos)
+                if (cb.Factors.ContainsKey("Dead Load") && !cb.Factors.ContainsKey("Self")) cb.Factors["Self"] = cb.Factors["Dead Load"];
+
+            return allCombos.Where(c => c.Factors.Keys.Any(k => uniqueGroups.Contains(k))).ToList();
         }
     }
 }

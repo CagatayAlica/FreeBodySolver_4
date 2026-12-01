@@ -57,9 +57,6 @@ namespace FreeBodySolver
 		public NodeLineForm()
 		{
 			InitializeComponent();
-			CreateDimButtons();
-			CreateModalButton();
-			CreateDeflectionButton();
 
 			cmbUnitSystem.SelectedIndexChanged -= CmbUnitSystem_SelectedIndexChanged;
 			cmbUnitSystem.SelectedIndex = 0;
@@ -646,17 +643,8 @@ namespace FreeBodySolver
             return result;
         }
 
-        private void CreateModalButton()
-        {
-            var b = new Button { Text = "MODAL", Location = new Point(1110, 86), Size = new Size(128, 25), BackColor = Color.Khaki, Font = new Font("Microsoft Sans Serif", 8.25F, FontStyle.Bold), UseVisualStyleBackColor = false };
-            b.Click += BtnModal_Click;
-            topPanel.Controls.Add(b);
-            b.BringToFront();
-        }
-
         private readonly List<DeflectionGroup> deflectionGroups = new List<DeflectionGroup>();
 
-        private Button btnDeflAdd;
         private bool deflAddMode;
         private int deflFirst = -1, deflHoverNode = -1;
         private Point deflMouse;
@@ -665,9 +653,9 @@ namespace FreeBodySolver
         {
             var names = new List<string>();
             if (FemSolver.LastSolvedCombos != null) names.AddRange(FemSolver.LastSolvedCombos.Keys);
-            foreach (var grp in nodeLoads.Values.Concat(lineLoads.Values).SelectMany(l => l).Select(l => l.Group).Where(g => !string.IsNullOrEmpty(g)).Distinct())
-                names.Add("Basic: " + grp);
-            return names.Distinct().ToList();
+            var grps = nodeLoads.Values.Concat(lineLoads.Values).SelectMany(l => l).Select(l => l.Group).Where(g => !string.IsNullOrEmpty(g)).Distinct().ToList();
+            names.AddRange(FemSolver.BuildCombos(grps).Select(c => c.Name));
+            return names.Where(x => x.StartsWith("SERV")).Distinct().ToList();
         }
 
         private void OpenDeflectionGroupsForm()
@@ -675,7 +663,7 @@ namespace FreeBodySolver
             deflDragging = false;
             try
             {
-                using (var frm = new DeflectionGroupsForm(deflectionGroups, nodes, () => selectedNodeIds.ToList(), GetDeflComboNames()))
+                using (var frm = new DeflectionGroupsForm(deflectionGroups, nodes, () => selectedNodeIds.ToList(), GetDeflComboNames(), selectedDefl != null ? deflectionGroups.IndexOf(selectedDefl) : 0))
                 {
                     var before = CreateSnapshot();
                     frm.Applied += () => { undoStack.Push(before); redoStack.Clear(); UpdateUndoRedoButtons(); before = CreateSnapshot(); selectedDefl = null; deflDimHits.Clear(); canvas.Invalidate(); };
@@ -690,7 +678,7 @@ namespace FreeBodySolver
         {
             deflAddMode = on; deflFirst = -1; deflHoverNode = -1;
             if (on) { CancelDimMode(); addLineMode = false; addLineFirstNode = -1; SetAddNodeOnLineMode(false); statusLabel.Text = "Deflection: ilk node'u secin (ESC / sag tik: iptal)."; canvas.Focus(); }
-            if (btnDeflAdd != null) btnDeflAdd.BackColor = on ? Color.Gold : Color.LightSteelBlue;
+            if (btnDeflAdd != null) btnDeflAdd.BackColor = on ? Color.Gold : SystemColors.Control;
             canvas.Invalidate();
         }
 
@@ -707,7 +695,8 @@ namespace FreeBodySolver
             if (a.X > b.X || (Math.Abs(a.X - b.X) < 1e-9 && a.Y > b.Y)) { s0 = h; e0 = deflFirst; }
             int n = deflectionGroups.Count + 1;
             while (deflectionGroups.Any(x => x.Name == "DG" + n)) n++;
-            var grp = new DeflectionGroup { Name = "DG" + n, StartNode = s0, EndNode = e0, ServiceCombo = GetDeflComboNames().FirstOrDefault(x => x.StartsWith("Basic:")) ?? "" };
+            var cNames = GetDeflComboNames();
+            var grp = new DeflectionGroup { Name = "DG" + n, StartNode = s0, EndNode = e0, ServiceCombo = cNames.FirstOrDefault(x => x.StartsWith("SERV")) ?? cNames.FirstOrDefault(x => x.StartsWith("Basic:")) ?? "" };
             grp.RefreshInternalNodes(nodes);
             SaveViewState();
             deflectionGroups.Add(grp);
@@ -737,20 +726,7 @@ namespace FreeBodySolver
             }
         }
 
-        private void CreateDeflectionButton()
-        {
-            var b = new Button { Text = "DEFLECTION GROUP", Location = new Point(1110, 116), Size = new Size(128, 25), BackColor = Color.LightSteelBlue, Font = new Font("Microsoft Sans Serif", 8.25F, FontStyle.Bold), UseVisualStyleBackColor = false };
-            btnDeflAdd = b;
-            b.Click += (s, e) => SetDeflAddMode(!deflAddMode);
-            topPanel.Controls.Add(b);
-            b.BringToFront();
-            chkShowDeflGroups = new CheckBox { Text = "Deflection Groups", AutoSize = true, Checked = true, Location = new Point(15, 178) };
-            chkShowDeflGroups.CheckedChanged += ChkDisplayOption_CheckedChanged;
-            groupBox1.Height = Math.Max(groupBox1.Height, 205);
-            groupBox1.Controls.Add(chkShowDeflGroups);
-        }
-
-        private CheckBox chkShowDeflGroups;
+        private void BtnDeflAdd_Click(object sender, EventArgs e) { SetDeflAddMode(!deflAddMode); }
 
         private void DrawDeflectionGroups(Graphics g)
         {
@@ -954,7 +930,7 @@ namespace FreeBodySolver
                 var profileProps = SectionDatabase.LoadProfiles().ToDictionary(p => p.Name, p => p);
                 AnalysisResultCache.Current = BuildAnalysisResultSet(results, nodeMap, effLoads);
 
-                using (var frm = new DesignCheckForm(nodes, lines, results, profileProps, effLoads, nodeMap) { NodeLoads = nodeLoads, DeflectionGroups = deflectionGroups })
+                using (var frm = new DesignCheckForm(nodes, lines, results, profileProps, effLoads, nodeMap) { NodeLoads = nodeLoads, DeflectionGroups = deflectionGroups, Dims = manualDims.Select(d => new DimSnapshot { A = d.A, B = d.B, Kind = (int)d.Kind, X = d.Offset.X, Y = d.Offset.Y }).ToList() })
                 {
                     frm.ShowDialog(this);
                 }
@@ -1470,21 +1446,10 @@ namespace FreeBodySolver
         private DimKind? dimMode = null;
         private int dimFirst = -1, dimSecond = -1;
         private Point dimHover;
-        private Button btnDimH, btnDimV, btnDimA;
 
-        private void CreateDimButtons()
-        {
-            Button Make(string text, int x, DimKind kind)
-            {
-                var b = new Button { Text = text, Location = new Point(x, 110), Size = new Size(110, 25), UseVisualStyleBackColor = true };
-                b.Click += (s, e) => ToggleDimMode(kind);
-                definitions.Controls.Add(b);
-                return b;
-            }
-            btnDimH = Make("Horizontal Dim", 6, DimKind.Horizontal);
-            btnDimV = Make("Vertical Dim", 122, DimKind.Vertical);
-            btnDimA = Make("Aligned Dim", 238, DimKind.Aligned);
-        }
+        private void BtnDimH_Click(object sender, EventArgs e) { ToggleDimMode(DimKind.Horizontal); }
+        private void BtnDimV_Click(object sender, EventArgs e) { ToggleDimMode(DimKind.Vertical); }
+        private void BtnDimA_Click(object sender, EventArgs e) { ToggleDimMode(DimKind.Aligned); }
 
         private void ToggleDimMode(DimKind kind)
         {

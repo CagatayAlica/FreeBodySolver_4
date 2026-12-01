@@ -25,7 +25,11 @@
             this.cmbSectionDb = new System.Windows.Forms.ComboBox();
             this.label1 = new System.Windows.Forms.Label();
             this.btnAddLoad = new System.Windows.Forms.Button();
+            this.btnDimH = new System.Windows.Forms.Button();
+            this.btnDimV = new System.Windows.Forms.Button();
+            this.btnDimA = new System.Windows.Forms.Button();
             this.btnAddLoadLine = new System.Windows.Forms.Button();
+            this.btnDeflAdd = new System.Windows.Forms.Button();
             this.groupBox2 = new System.Windows.Forms.GroupBox();
             this.lblNodeId = new System.Windows.Forms.Label();
             this.btnDeleteLine = new System.Windows.Forms.Button();
@@ -54,6 +58,7 @@
             this.chkShowBuckling = new System.Windows.Forms.CheckBox();
             this.chkShowUniformLoads = new System.Windows.Forms.CheckBox();
             this.chkShowNodalLoads = new System.Windows.Forms.CheckBox();
+            this.chkShowDeflGroups = new System.Windows.Forms.CheckBox();
             this.btnZoomExtent = new System.Windows.Forms.Button();
             this.btnSolve = new System.Windows.Forms.Button();
             this.lblUnit = new System.Windows.Forms.Label();
@@ -65,6 +70,7 @@
             this.btnSaveAsModel = new System.Windows.Forms.Button();
             this.btnUndo = new System.Windows.Forms.Button();
             this.btnRedo = new System.Windows.Forms.Button();
+            this.btnModal = new System.Windows.Forms.Button();
             this.btnDesignCheck = new System.Windows.Forms.Button();
             this.canvas = new System.Windows.Forms.PictureBox();
             this.statusLabel = new System.Windows.Forms.Label();
@@ -93,11 +99,12 @@
             this.topPanel.Controls.Add(this.btnSaveAsModel);
             this.topPanel.Controls.Add(this.btnUndo);
             this.topPanel.Controls.Add(this.btnRedo);
+            this.topPanel.Controls.Add(this.btnModal);
             this.topPanel.Controls.Add(this.btnDesignCheck);
             this.topPanel.Dock = System.Windows.Forms.DockStyle.Top;
             this.topPanel.Location = new System.Drawing.Point(0, 0);
             this.topPanel.Name = "topPanel";
-            this.topPanel.Size = new System.Drawing.Size(1250, 203);
+            this.topPanel.Size = new System.Drawing.Size(1250, 197);
             this.topPanel.TabIndex = 4;
             this.topPanel.Paint += new System.Windows.Forms.PaintEventHandler(this.topPanel_Paint);
             // 
@@ -109,7 +116,11 @@
             this.definitions.Controls.Add(this.cmbSectionDb);
             this.definitions.Controls.Add(this.label1);
             this.definitions.Controls.Add(this.btnAddLoad);
+            this.definitions.Controls.Add(this.btnDimH);
+            this.definitions.Controls.Add(this.btnDimV);
+            this.definitions.Controls.Add(this.btnDimA);
             this.definitions.Controls.Add(this.btnAddLoadLine);
+            this.definitions.Controls.Add(this.btnDeflAdd);
             this.definitions.Location = new System.Drawing.Point(469, 47);
             this.definitions.Name = "definitions";
             this.definitions.Size = new System.Drawing.Size(362, 145);
@@ -180,6 +191,36 @@
             this.btnAddLoad.UseVisualStyleBackColor = true;
             this.btnAddLoad.Click += new System.EventHandler(this.BtnAddLoad_Click);
             // 
+            // btnDimH
+            // 
+            this.btnDimH.Location = new System.Drawing.Point(6, 110);
+            this.btnDimH.Name = "btnDimH";
+            this.btnDimH.Size = new System.Drawing.Size(110, 25);
+            this.btnDimH.TabIndex = 51;
+            this.btnDimH.Text = "Horizontal Dim";
+            this.btnDimH.UseVisualStyleBackColor = true;
+            this.btnDimH.Click += new System.EventHandler(this.BtnDimH_Click);
+            // 
+            // btnDimV
+            // 
+            this.btnDimV.Location = new System.Drawing.Point(122, 110);
+            this.btnDimV.Name = "btnDimV";
+            this.btnDimV.Size = new System.Drawing.Size(110, 25);
+            this.btnDimV.TabIndex = 52;
+            this.btnDimV.Text = "Vertical Dim";
+            this.btnDimV.UseVisualStyleBackColor = true;
+            this.btnDimV.Click += new System.EventHandler(this.BtnDimV_Click);
+            // 
+            // btnDimA
+            // 
+            this.btnDimA.Location = new System.Drawing.Point(238, 110);
+            this.btnDimA.Name = "btnDimA";
+            this.btnDimA.Size = new System.Drawing.Size(110, 25);
+            this.btnDimA.TabIndex = 53;
+            this.btnDimA.Text = "Aligned Dim";
+            this.btnDimA.UseVisualStyleBackColor = true;
+            this.btnDimA.Click += new System.EventHandler(this.BtnDimA_Click);
+            // 
             // btnAddLoadLine
             // 
             this.btnAddLoadLine.Location = new System.Drawing.Point(238, 49);
@@ -189,6 +230,16 @@
             this.btnAddLoadLine.Text = "Add Line Load";
             this.btnAddLoadLine.UseVisualStyleBackColor = true;
             this.btnAddLoadLine.Click += new System.EventHandler(this.BtnAddLoadLine_Click);
+            // 
+            // btnDeflAdd
+            // 
+            this.btnDeflAdd.Location = new System.Drawing.Point(6, 79);
+            this.btnDeflAdd.Name = "btnDeflAdd";
+            this.btnDeflAdd.Size = new System.Drawing.Size(110, 25);
+            this.btnDeflAdd.TabIndex = 55;
+            this.btnDeflAdd.Text = "Deflection Group";
+            this.btnDeflAdd.UseVisualStyleBackColor = true;
+            this.btnDeflAdd.Click += new System.EventHandler(this.BtnDeflAdd_Click);
             // 
             // groupBox2
             // 
@@ -387,9 +438,10 @@
             this.groupBox1.Controls.Add(this.chkShowBuckling);
             this.groupBox1.Controls.Add(this.chkShowUniformLoads);
             this.groupBox1.Controls.Add(this.chkShowNodalLoads);
+            this.groupBox1.Controls.Add(this.chkShowDeflGroups);
             this.groupBox1.Location = new System.Drawing.Point(837, 12);
             this.groupBox1.Name = "groupBox1";
-            this.groupBox1.Size = new System.Drawing.Size(147, 185);
+            this.groupBox1.Size = new System.Drawing.Size(267, 180);
             this.groupBox1.TabIndex = 41;
             this.groupBox1.TabStop = false;
             this.groupBox1.Text = "View States";
@@ -464,9 +516,9 @@
             this.chkShowBuckling.AutoSize = true;
             this.chkShowBuckling.Checked = true;
             this.chkShowBuckling.CheckState = System.Windows.Forms.CheckState.Checked;
-            this.chkShowBuckling.Location = new System.Drawing.Point(15, 118);
+            this.chkShowBuckling.Location = new System.Drawing.Point(151, 78);
             this.chkShowBuckling.Name = "chkShowBuckling";
-            this.chkShowBuckling.Size = new System.Drawing.Size(120, 17);
+            this.chkShowBuckling.Size = new System.Drawing.Size(105, 17);
             this.chkShowBuckling.TabIndex = 13;
             this.chkShowBuckling.Text = "Buckling Params";
             this.chkShowBuckling.UseVisualStyleBackColor = true;
@@ -477,9 +529,9 @@
             this.chkShowUniformLoads.AutoSize = true;
             this.chkShowUniformLoads.Checked = true;
             this.chkShowUniformLoads.CheckState = System.Windows.Forms.CheckState.Checked;
-            this.chkShowUniformLoads.Location = new System.Drawing.Point(15, 138);
+            this.chkShowUniformLoads.Location = new System.Drawing.Point(151, 18);
             this.chkShowUniformLoads.Name = "chkShowUniformLoads";
-            this.chkShowUniformLoads.Size = new System.Drawing.Size(100, 17);
+            this.chkShowUniformLoads.Size = new System.Drawing.Size(94, 17);
             this.chkShowUniformLoads.TabIndex = 14;
             this.chkShowUniformLoads.Text = "Uniform Loads";
             this.chkShowUniformLoads.UseVisualStyleBackColor = true;
@@ -490,13 +542,26 @@
             this.chkShowNodalLoads.AutoSize = true;
             this.chkShowNodalLoads.Checked = true;
             this.chkShowNodalLoads.CheckState = System.Windows.Forms.CheckState.Checked;
-            this.chkShowNodalLoads.Location = new System.Drawing.Point(15, 158);
+            this.chkShowNodalLoads.Location = new System.Drawing.Point(151, 38);
             this.chkShowNodalLoads.Name = "chkShowNodalLoads";
-            this.chkShowNodalLoads.Size = new System.Drawing.Size(100, 17);
+            this.chkShowNodalLoads.Size = new System.Drawing.Size(86, 17);
             this.chkShowNodalLoads.TabIndex = 15;
             this.chkShowNodalLoads.Text = "Nodal Loads";
             this.chkShowNodalLoads.UseVisualStyleBackColor = true;
             this.chkShowNodalLoads.CheckedChanged += new System.EventHandler(this.ChkDisplayOption_CheckedChanged);
+            // 
+            // chkShowDeflGroups
+            // 
+            this.chkShowDeflGroups.AutoSize = true;
+            this.chkShowDeflGroups.Checked = true;
+            this.chkShowDeflGroups.CheckState = System.Windows.Forms.CheckState.Checked;
+            this.chkShowDeflGroups.Location = new System.Drawing.Point(151, 58);
+            this.chkShowDeflGroups.Name = "chkShowDeflGroups";
+            this.chkShowDeflGroups.Size = new System.Drawing.Size(111, 17);
+            this.chkShowDeflGroups.TabIndex = 50;
+            this.chkShowDeflGroups.Text = "Deflection Groups";
+            this.chkShowDeflGroups.UseVisualStyleBackColor = true;
+            this.chkShowDeflGroups.CheckedChanged += new System.EventHandler(this.ChkDisplayOption_CheckedChanged);
             // 
             // btnZoomExtent
             // 
@@ -617,6 +682,18 @@
             this.btnRedo.UseVisualStyleBackColor = true;
             this.btnRedo.Click += new System.EventHandler(this.BtnRedo_Click);
             // 
+            // btnModal
+            // 
+            this.btnModal.BackColor = System.Drawing.Color.Khaki;
+            this.btnModal.Font = new System.Drawing.Font("Microsoft Sans Serif", 8.25F, System.Drawing.FontStyle.Bold);
+            this.btnModal.Location = new System.Drawing.Point(1110, 86);
+            this.btnModal.Name = "btnModal";
+            this.btnModal.Size = new System.Drawing.Size(128, 25);
+            this.btnModal.TabIndex = 54;
+            this.btnModal.Text = "MODAL";
+            this.btnModal.UseVisualStyleBackColor = false;
+            this.btnModal.Click += new System.EventHandler(this.BtnModal_Click);
+            // 
             // btnDesignCheck
             // 
             this.btnDesignCheck.BackColor = System.Drawing.Color.Gray;
@@ -635,9 +712,9 @@
             // 
             this.canvas.BackColor = System.Drawing.Color.White;
             this.canvas.Dock = System.Windows.Forms.DockStyle.Fill;
-            this.canvas.Location = new System.Drawing.Point(0, 203);
+            this.canvas.Location = new System.Drawing.Point(0, 197);
             this.canvas.Name = "canvas";
-            this.canvas.Size = new System.Drawing.Size(890, 554);
+            this.canvas.Size = new System.Drawing.Size(890, 560);
             this.canvas.TabIndex = 1;
             this.canvas.TabStop = false;
             this.canvas.Paint += new System.Windows.Forms.PaintEventHandler(this.Canvas_Paint);
@@ -660,10 +737,10 @@
             // 
             this.lstNodes.Dock = System.Windows.Forms.DockStyle.Right;
             this.lstNodes.FormattingEnabled = true;
-            this.lstNodes.Location = new System.Drawing.Point(1070, 203);
+            this.lstNodes.Location = new System.Drawing.Point(1070, 197);
             this.lstNodes.Name = "lstNodes";
             this.lstNodes.SelectionMode = System.Windows.Forms.SelectionMode.MultiExtended;
-            this.lstNodes.Size = new System.Drawing.Size(180, 554);
+            this.lstNodes.Size = new System.Drawing.Size(180, 560);
             this.lstNodes.TabIndex = 3;
             this.lstNodes.SelectedIndexChanged += new System.EventHandler(this.LstNodes_SelectedIndexChanged);
             // 
@@ -671,10 +748,10 @@
             // 
             this.lstLines.Dock = System.Windows.Forms.DockStyle.Right;
             this.lstLines.FormattingEnabled = true;
-            this.lstLines.Location = new System.Drawing.Point(890, 203);
+            this.lstLines.Location = new System.Drawing.Point(890, 197);
             this.lstLines.Name = "lstLines";
             this.lstLines.SelectionMode = System.Windows.Forms.SelectionMode.MultiExtended;
-            this.lstLines.Size = new System.Drawing.Size(180, 554);
+            this.lstLines.Size = new System.Drawing.Size(180, 560);
             this.lstLines.TabIndex = 2;
             this.lstLines.SelectedIndexChanged += new System.EventHandler(this.LstLines_SelectedIndexChanged);
             // 
@@ -759,5 +836,11 @@
         private System.Windows.Forms.GroupBox groupBox1;
         private System.Windows.Forms.GroupBox groupBox2;
         private System.Windows.Forms.GroupBox definitions;
+        private System.Windows.Forms.CheckBox chkShowDeflGroups;
+        private System.Windows.Forms.Button btnDimH;
+        private System.Windows.Forms.Button btnDimV;
+        private System.Windows.Forms.Button btnDimA;
+        private System.Windows.Forms.Button btnModal;
+        private System.Windows.Forms.Button btnDeflAdd;
     }
 }
