@@ -16,6 +16,7 @@ namespace FreeBodySolver.Solver
         public double[] Period;
         public double[] Frequency;
         public double[][] Shapes;
+        public double[] ShapeScale;
         public double[] PartX, PartY, SumX, SumY;
         public double TotalMass;
         public int ModeCount { get { return Omega == null ? 0 : Omega.Length; } }
@@ -39,6 +40,9 @@ namespace FreeBodySolver.Solver
             var materials = MaterialDatabase.LoadMaterials();
             var props = new Dictionary<string, (double A, double Iyy, double Izz)>();
             var gen = new SectionGenerator();
+            var selfArea = new Dictionary<string, double>();
+            bool hasExtraMass = lineLoads.Values.Any(l => l.Any(e => e.Group != "Self" && e.AddToMass && e.Value > 0))
+                || nodeLoads.Values.Any(l => l.Any(e => e.AddToMass && e.Value > 0));
             foreach (var prof in profiles)
             {
                 if (prof.ShapeType == "Lipped C Shape") gen.GenerateLippedC(prof.A, prof.B, prof.C, prof.t, prof.R, 2, 4, 4, 3);
@@ -49,6 +53,7 @@ namespace FreeBodySolver.Solver
                 if (prof.IsDoubleProfile) { a *= 2; iy *= 2; iz *= 2; }
                 if (prof.GrossArea > 0) { a = prof.GrossArea * 1e-6; iy = prof.GrossIx * 1e-12; iz = prof.GrossIy * 1e-12; }
                 props[prof.Name] = (a, iy, iz);
+                selfArea[prof.Name] = prof.GrossArea > 0 ? prof.GrossArea : gen.Area * (prof.IsDoubleProfile ? 2 : 1);
             }
 
             foreach (var ln in lines)
@@ -99,6 +104,7 @@ namespace FreeBodySolver.Solver
 					foreach (var ld in lds)
 					{
 						if (!(ld.Group == "Self" || ld.AddToMass) || ld.Value <= 0) continue;
+						if (ld.Group == "Self" && hasExtraMass) continue;
 						double mh = ld.Value / g * L / 2.0;
 						double wx, wy;
 						wx = 1; wy = 1;
@@ -106,6 +112,19 @@ namespace FreeBodySolver.Solver
 						M[ia0, ia0] += mh * wx; M[ia0 + 1, ia0 + 1] += mh * wy;
 						M[ib0, ib0] += mh * wx; M[ib0 + 1, ib0 + 1] += mh * wy;
 					}
+				}
+
+				bool hasSelf = hasExtraMass || (lineLoads.TryGetValue(ln.Id, out var chkLds) && chkLds.Any(q => q.Group == "Self" && q.Value > 0));
+				if (!hasSelf && !string.IsNullOrEmpty(ln.SectionName) && selfArea.TryGetValue(ln.SectionName, out var aMm2) && aMm2 > 0)
+				{
+					var pf = profiles.FirstOrDefault(p => p.Name == ln.SectionName);
+					double dens = pf != null && pf.MaterialDensity > 0 ? pf.MaterialDensity : 7850.0;
+					double wSelf = aMm2 * 1e-6 * dens * 9.80665 / 1000.0;
+					if (FemSolver.IsImperial) wSelf *= 0.0685218;
+					double mhs = wSelf / g * L / 2.0;
+					int sa = nodeMap[ln.A] * 3, sb = nodeMap[ln.B] * 3;
+					M[sa, sa] += mhs; M[sa + 1, sa + 1] += mhs;
+					M[sb, sb] += mhs; M[sb + 1, sb + 1] += mhs;
 				}
 
 				double[,] T = new double[6, 6];
@@ -185,7 +204,8 @@ namespace FreeBodySolver.Solver
 			var res = new ModalResult
 			{
 				NodeIds = nodeIds, NodeMap = nodeMap, TotalMass = totalX,
-				Omega = new double[nm], Period = new double[nm], Frequency = new double[nm], Shapes = new double[nm][],
+				Omega = new double[nm], Period = new double[nm], Frequency = new double[nm],
+				Shapes = new double[nm][], ShapeScale = new double[nm],
 				PartX = new double[nm], PartY = new double[nm], SumX = new double[nm], SumY = new double[nm]
 			};
 			double cx = 0, cy = 0;
@@ -215,6 +235,7 @@ namespace FreeBodySolver.Solver
 				}
 				double mx = 0;
 				for (int i = 0; i < nDof; i++) if (i % 3 != 2) mx = Math.Max(mx, Math.Abs(full[i]));
+				res.ShapeScale[m] = mx > 0 ? mx : 1.0;
 				if (mx > 0)
 				{
 					for (int i = 0; i < nDof; i++) full[i] /= mx;

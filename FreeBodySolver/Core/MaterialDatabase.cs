@@ -5,6 +5,60 @@ using FreeBodySolver.Models;
 
 namespace FreeBodySolver.Core
 {
+    public class VibrationSensor
+    {
+        public string Name { get; set; }
+        public int NodeId { get; set; }
+        public string Direction { get; set; } = "Y";
+        public double X { get; set; }
+        public double Y { get; set; }
+    }
+
+    public static class VibrationSensorDatabase
+    {
+        private static string filePath = "vibration_sensor_library.dat";
+
+        public static List<VibrationSensor> Load()
+        {
+            var list = new List<VibrationSensor>();
+            if (!System.IO.File.Exists(filePath)) return list;
+            foreach (var line in System.IO.File.ReadAllLines(filePath))
+            {
+                var p = line.Split(';');
+                if (p.Length < 5) continue;
+                list.Add(new VibrationSensor
+                {
+                    Name = p[0],
+                    NodeId = int.Parse(p[1], CultureInfo.InvariantCulture),
+                    Direction = p[2],
+                    X = double.Parse(p[3], CultureInfo.InvariantCulture),
+                    Y = double.Parse(p[4], CultureInfo.InvariantCulture)
+                });
+            }
+            return list;
+        }
+
+        private static void Write(List<VibrationSensor> list)
+        {
+            System.IO.File.WriteAllLines(filePath, list.Select(s => string.Join(";", s.Name, s.NodeId.ToString(CultureInfo.InvariantCulture), s.Direction, s.X.ToString(CultureInfo.InvariantCulture), s.Y.ToString(CultureInfo.InvariantCulture))));
+        }
+
+        public static void Save(VibrationSensor vs)
+        {
+            var list = Load();
+            list.RemoveAll(s => s.Name.Equals(vs.Name, System.StringComparison.OrdinalIgnoreCase));
+            list.Add(vs);
+            Write(list);
+        }
+
+        public static void Delete(string name)
+        {
+            var list = Load();
+            list.RemoveAll(s => s.Name.Equals(name, System.StringComparison.OrdinalIgnoreCase));
+            Write(list);
+        }
+    }
+
     public static class MaterialDatabase
     {
         private static string filePath = "material_library.dat";

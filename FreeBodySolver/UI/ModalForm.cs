@@ -11,6 +11,7 @@ namespace FreeBodySolver.UI
     public class ModalForm : Form
     {
         private readonly ModalResult res;
+        private readonly List<FreeBodySolver.Core.VibrationSensor> sensorList;
         private readonly Dictionary<int, PointF> nodes;
         private readonly List<Line> lines;
         private readonly Dictionary<int, SupportCondition> supports;
@@ -39,8 +40,9 @@ namespace FreeBodySolver.UI
 
         private class DoubleBufferedPanel : Panel { public DoubleBufferedPanel() { DoubleBuffered = true; ResizeRedraw = true; } }
 
-        public ModalForm(ModalResult result, Dictionary<int, PointF> nodes, List<Line> lines, Dictionary<int, SupportCondition> supports)
+        public ModalForm(ModalResult result, Dictionary<int, PointF> nodes, List<Line> lines, Dictionary<int, SupportCondition> supports, List<FreeBodySolver.Core.VibrationSensor> sensors = null)
         {
+            this.sensorList = sensors ?? new List<FreeBodySolver.Core.VibrationSensor>();
             res = result; this.nodes = nodes; this.lines = lines; this.supports = supports;
             Text = "Modal Analiz Sonuçları";
             Size = new Size(1100, 700);
@@ -75,6 +77,9 @@ namespace FreeBodySolver.UI
             var btnPart = new Button { Text = "Participation Ratios", Location = new Point(360, 5), Size = new Size(130, 26) };
             btnPart.Click += (s, e) => ShowParticipation();
             bar.Controls.AddRange(new Control[] { btnAnim, lblS, numScale, chkUndeformed, btnPart });
+            var btnWalk = new Button { Text = "Yürüyüş Simülasyonu", Location = new Point(500, 5), Size = new Size(140, 26) };
+            btnWalk.Click += (s, e) => new WalkSimForm(res, nodes, lines, supports, sensorList).Show(this);
+            bar.Controls.Add(btnWalk);
 
             lblInfo.Dock = DockStyle.Bottom; lblInfo.Height = 24; lblInfo.TextAlign = ContentAlignment.MiddleLeft;
 
@@ -165,6 +170,8 @@ namespace FreeBodySolver.UI
             foreach (var kv in supports)
             {
                 if (!nodes.ContainsKey(kv.Key)) continue;
+                var scn = kv.Value;
+                if (scn == null || !(scn.Tx || scn.Ty || scn.Rz || scn.Tz || scn.Rx || scn.Ry)) continue;
                 var p = toPix(nodes[kv.Key].X, nodes[kv.Key].Y);
                 g.FillPolygon(Brushes.SteelBlue, new[] { new PointF(p.X, p.Y), new PointF(p.X - 8, p.Y + 14), new PointF(p.X + 8, p.Y + 14) });
             }

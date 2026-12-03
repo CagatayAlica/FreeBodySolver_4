@@ -584,7 +584,9 @@ namespace FreeBodySolver
                 if (frm.ShowDialog(this) == DialogResult.OK)
                 {
                     SaveState();
-                    foreach (var id in targets) if (nodes.ContainsKey(id)) supports[id] = frm.ResultCondition;
+                    var rc = frm.ResultCondition;
+                    bool any = rc != null && (rc.Tx || rc.Ty || rc.Rz || rc.Tz || rc.Rx || rc.Ry);
+                    foreach (var id in targets) if (nodes.ContainsKey(id)) { if (any) supports[id] = rc; else supports.Remove(id); }
                     RefreshLists(); canvas.Invalidate();
                 }
             }
@@ -821,7 +823,7 @@ namespace FreeBodySolver
             {
                 var effLoads = BuildLineLoadsWithSelf();
                 var res = ModalAnalyzer.Run(nodes, lines, supports, nodeLoads, effLoads, 12);
-                using (var frm = new FreeBodySolver.UI.ModalForm(res, nodes, lines, supports)) frm.ShowDialog(this);
+                using (var frm = new FreeBodySolver.UI.ModalForm(res, nodes, lines, supports, vibSensors)) frm.ShowDialog(this);
             }
             catch (Exception ex) { MessageBox.Show(ex.Message, "Modal Analiz Hatası", MessageBoxButtons.OK, MessageBoxIcon.Error); }
         }
@@ -988,12 +990,22 @@ namespace FreeBodySolver
 
         private void BtnNewModel_Click(object sender, EventArgs e)
         {
-            var dr = MessageBox.Show("Mevcut model silinecek ve yeni, boş bir model oluşturulacak. Emin misiniz?", "Yeni Model", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+            var dr = DialogResult.Yes;
+            if (nodes.Count > 0 || lines.Count > 0)
+            {
+                var ask = MessageBox.Show("Mevcut model kapatılacak. Kaydetmek ister misiniz?", "Yeni Model", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
+                if (ask == DialogResult.Cancel) return;
+                if (ask == DialogResult.Yes)
+                {
+                    BtnSaveModel_Click(sender, e);
+                    if (string.IsNullOrEmpty(currentFilePath)) return;
+                }
+            }
             if (dr == DialogResult.Yes)
             {
                 SaveState();
                 currentFilePath = null; nodes.Clear(); lines.Clear(); supports.Clear(); nodeLoads.Clear(); lineLoads.Clear();
-                selectedNodeIds.Clear(); selectedLineIds.Clear(); nextLineId = 1;
+                selectedNodeIds.Clear(); selectedLineIds.Clear(); nextLineId = 1; vibSensors.Clear();
                 zoom = 50f; pan = new PointF(canvas.Width / 2f, canvas.Height / 2f);
                 RefreshLists(); canvas.Invalidate();
             }
@@ -1090,6 +1102,7 @@ namespace FreeBodySolver
                     sw.WriteLine("[NODELOADS]"); foreach (var kv in nodeLoads) foreach (var ld in kv.Value) sw.WriteLine($"{kv.Key};{ld.Value.ToString(CultureInfo.InvariantCulture)};{ld.Group};{ld.Dir.ToString()};{(ld.AddToMass ? 1 : 0)}");
                     sw.WriteLine("[LINELOADS]"); foreach (var kv in lineLoads) foreach (var ld in kv.Value) sw.WriteLine($"{kv.Key};{ld.Value.ToString(CultureInfo.InvariantCulture)};{ld.Group};{ld.Dir.ToString()};{(ld.AddToMass ? 1 : 0)}");
                     sw.WriteLine("[DIMS]"); foreach (var d in manualDims) sw.WriteLine($"{d.A};{d.B};{(int)d.Kind};{d.Offset.X.ToString("R", CultureInfo.InvariantCulture)};{d.Offset.Y.ToString("R", CultureInfo.InvariantCulture)}");
+                    sw.WriteLine("[SENSORS]"); foreach (var vs in vibSensors) sw.WriteLine($"{vs.Name.Replace(';', ',')};{vs.NodeId};{vs.Direction}");
                     sw.WriteLine("[DEFLGROUPS]");
                     foreach (var dg in deflectionGroups)
                     {
@@ -1116,6 +1129,16 @@ namespace FreeBodySolver
 
         private void BtnLoadModel_Click(object sender, EventArgs e)
         {
+            if (nodes.Count > 0 || lines.Count > 0)
+            {
+                var ask = MessageBox.Show("Mevcut model kapatılacak. Kaydetmek ister misiniz?", "Modeli Yükle", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
+                if (ask == DialogResult.Cancel) return;
+                if (ask == DialogResult.Yes)
+                {
+                    BtnSaveModel_Click(sender, e);
+                    if (string.IsNullOrEmpty(currentFilePath)) return;
+                }
+            }
             using (OpenFileDialog ofd = new OpenFileDialog())
             {
                 ofd.Filter = "FreeBody Model Dosyası (*.fbm)|*.fbm|Tüm Dosyalar (*.*)|*.*"; ofd.Title = "Modeli Yükle";
@@ -1124,7 +1147,8 @@ namespace FreeBodySolver
                     try
                     {
                         SaveState();
-                        lineLoads.Clear(); manualDims.Clear(); CancelDimMode();
+                        nodes.Clear(); lines.Clear(); supports.Clear(); nodeLoads.Clear(); selectedLineIds.Clear();
+                        lineLoads.Clear(); manualDims.Clear(); vibSensors.Clear(); CancelDimMode();
                         deflectionGroups.Clear(); selectedDefl = null; deflDragging = false; deflDimHits.Clear(); SetDeflAddMode(false);
                         selectedNodeIds.Clear();
                         string currentSection = ""; int skippedLoads = 0;
@@ -1162,6 +1186,10 @@ namespace FreeBodySolver
                                     if (parts.Length > 21) { hasBot = double.TryParse(parts[20], NumberStyles.Any, CultureInfo.InvariantCulture, out ltBot) & double.TryParse(parts[21], NumberStyles.Any, CultureInfo.InvariantCulture, out ktBot); }
                                     loadedLine.LtBot = hasBot ? ltBot : lt; loadedLine.KtBot = hasBot ? ktBot : kt;
                                     lines.Add(loadedLine);
+                                }
+                                else if (currentSection == "[SENSORS]")
+                                {
+                                    if (parts.Length >= 3) vibSensors.Add(new FreeBodySolver.Core.VibrationSensor { Name = parts[0], NodeId = int.Parse(parts[1]), Direction = parts[2] });
                                 }
                                 else if (currentSection == "[DEFLGROUPS]")
                                 {
@@ -1443,6 +1471,7 @@ namespace FreeBodySolver
         private enum DimKind { Horizontal, Vertical, Aligned }
         private class ManualDim { public int A, B; public DimKind Kind; public PointF Offset; }
         private readonly List<ManualDim> manualDims = new List<ManualDim>();
+        private readonly List<FreeBodySolver.Core.VibrationSensor> vibSensors = new List<FreeBodySolver.Core.VibrationSensor>();
         private DimKind? dimMode = null;
         private int dimFirst = -1, dimSecond = -1;
         private Point dimHover;
@@ -2253,7 +2282,65 @@ namespace FreeBodySolver
 
             miSupport.DropDownItems.AddRange(new ToolStripItem[] { miPin, miRollerY, miRollerX, miFixed, new ToolStripSeparator(), miRemoveSupport });
 
-            nodeContextMenu.Items.AddRange(new ToolStripItem[] { miSupport, miRemoveSupport, new ToolStripSeparator(), miLoad, new ToolStripSeparator(), miCopyMoveN, new ToolStripSeparator(), miDelete });
+            var miVs = new ToolStripMenuItem("Add Vibration Sensor (VS)...");
+            miVs.Click += (s, e) => AddVibrationSensor();
+            var miVsLib = new ToolStripMenuItem("Vibration Sensors...");
+            miVsLib.Click += (s, e) => ShowVibrationSensorLibrary();
+
+            nodeContextMenu.Items.AddRange(new ToolStripItem[] { miSupport, miRemoveSupport, new ToolStripSeparator(), miLoad, new ToolStripSeparator(), miVs, miVsLib, new ToolStripSeparator(), miCopyMoveN, new ToolStripSeparator(), miDelete });
+        }
+
+        private void AddVibrationSensor()
+        {
+            if (selectedNodeIds.Count == 0) return;
+            var lib = vibSensors;
+            foreach (var id in selectedNodeIds.OrderBy(n => n))
+            {
+                if (!nodes.TryGetValue(id, out var pt)) continue;
+                int k = 1; string def;
+                do { def = "VS" + k++; } while (lib.Any(v => v.Name.Equals(def, StringComparison.OrdinalIgnoreCase)));
+                using (var f = new Form { Text = "Vibration Sensor - Node " + id, ClientSize = new Size(260, 120), StartPosition = FormStartPosition.CenterParent, FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false })
+                {
+                    var ln = new Label { Text = "Name :", Location = new Point(12, 17), AutoSize = true };
+                    var tn = new TextBox { Text = def, Location = new Point(75, 14), Width = 165 };
+                    var ld = new Label { Text = "Direction :", Location = new Point(12, 49), AutoSize = true };
+                    var cd = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Location = new Point(75, 46), Width = 165 };
+                    cd.Items.AddRange(new object[] { "X", "Y" }); cd.SelectedIndex = 1;
+                    var ok = new Button { Text = "OK", Location = new Point(30, 82), Width = 90, DialogResult = DialogResult.OK };
+                    var cancel = new Button { Text = "Cancel", Location = new Point(140, 82), Width = 90, DialogResult = DialogResult.Cancel };
+                    f.Controls.AddRange(new Control[] { ln, tn, ld, cd, ok, cancel });
+                    f.AcceptButton = ok; f.CancelButton = cancel;
+                    if (f.ShowDialog(this) != DialogResult.OK) return;
+                    string name = tn.Text.Trim();
+                    if (name.Length == 0 || name.Contains(";")) { MessageBox.Show("Geçerli bir isim girin.", "Hata", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
+                    if (lib.Any(q => q.Name.Equals(name, StringComparison.OrdinalIgnoreCase))) { MessageBox.Show("Bu isimde bir sensör zaten var.", "Hata", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
+                    SaveState();
+                    lib.Add(new FreeBodySolver.Core.VibrationSensor { Name = name, NodeId = id, Direction = cd.SelectedItem.ToString(), X = pt.X, Y = pt.Y });
+                    statusLabel.Text = $"{name} tanımlandı (Node {id}, {cd.SelectedItem}).";
+                }
+            }
+        }
+
+        private void ShowVibrationSensorLibrary()
+        {
+            using (var f = new Form { Text = "Vibration Sensors", ClientSize = new Size(420, 300), StartPosition = FormStartPosition.CenterParent, MaximizeBox = false, MinimizeBox = false })
+            {
+                var lv = new ListView { View = View.Details, FullRowSelect = true, GridLines = true, Location = new Point(10, 10), Size = new Size(400, 240) };
+                lv.Columns.Add("Name", 100); lv.Columns.Add("Node", 60); lv.Columns.Add("Dir", 50); lv.Columns.Add("X", 90); lv.Columns.Add("Y", 90);
+                Action fill = () =>
+                {
+                    lv.Items.Clear();
+                    foreach (var v in vibSensors)
+                        lv.Items.Add(new ListViewItem(new[] { v.Name, v.NodeId.ToString(), v.Direction, v.X.ToString("0.###"), v.Y.ToString("0.###") }));
+                };
+                fill();
+                var del = new Button { Text = "Delete", Location = new Point(10, 262), Width = 90 };
+                del.Click += (s, e) => { foreach (ListViewItem it in lv.SelectedItems) vibSensors.RemoveAll(q => q.Name == it.Text); fill(); };
+                var close = new Button { Text = "Close", Location = new Point(320, 262), Width = 90, DialogResult = DialogResult.Cancel };
+                f.Controls.AddRange(new Control[] { lv, del, close });
+                f.CancelButton = close;
+                f.ShowDialog(this);
+            }
         }
 
         private void ShowCopyMoveDialog()

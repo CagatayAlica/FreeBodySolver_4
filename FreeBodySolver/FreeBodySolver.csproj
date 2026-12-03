@@ -120,6 +120,9 @@
     <Compile Include="UI\SupportManagerForm.cs">
       <SubType>Form</SubType>
     </Compile>
+    <Compile Include="UI\WalkSimForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
   </ItemGroup>
   <ItemGroup>
     <None Include="packages.config" />
