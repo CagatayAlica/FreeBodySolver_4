@@ -49,7 +49,7 @@ namespace FreeBodySolver.Solver
                 double izz_val = generator.Izz * i_conv; // Zayıf eksen
 
                 if (prof.IsDoubleProfile) { area_val *= 2; iyy_val *= 2; izz_val *= 2; }
-                if (prof.GrossArea > 0) { area_val = prof.GrossArea * 1e-6; iyy_val = prof.GrossIx * 1e-12; izz_val = prof.GrossIy * 1e-12; }
+                if (prof.GrossArea > 0) { area_val = prof.GrossArea * area_conv; iyy_val = prof.GrossIx * i_conv; izz_val = prof.GrossIy * i_conv; }
                 profileProps[prof.Name] = (area_val, iyy_val, izz_val);
             }
 

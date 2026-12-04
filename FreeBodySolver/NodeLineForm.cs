@@ -58,6 +58,7 @@ namespace FreeBodySolver
 		{
 			InitializeComponent();
 
+
 			cmbUnitSystem.SelectedIndexChanged -= CmbUnitSystem_SelectedIndexChanged;
 			cmbUnitSystem.SelectedIndex = 0;
 			cmbUnitSystem.SelectedIndexChanged += CmbUnitSystem_SelectedIndexChanged;
@@ -210,7 +211,7 @@ namespace FreeBodySolver
             isSyncing = true; lstNodes.Items.Clear();
             foreach (var kv in nodes.OrderBy(k => k.Key))
             {
-                var sup = supports.ContainsKey(kv.Key) ? supports[kv.Key].ToString() : ""; var add = string.IsNullOrEmpty(sup) ? "" : $" [{sup}]";
+                var sup = supports.ContainsKey(kv.Key) ? supports[kv.Key].ToString() : ""; var add = string.IsNullOrEmpty(sup) ? "" : $" [{sup}]"; foreach (var vsn in vibSensors.Where(q => q.NodeId == kv.Key)) add += $" [VS: {vsn.Name}]";
                 lstNodes.Items.Add($"{kv.Key}: X={kv.Value.X.ToString(CultureInfo.CurrentCulture)}, Y={kv.Value.Y.ToString(CultureInfo.CurrentCulture)}{add}");
             }
             lstLines.Items.Clear();
@@ -823,7 +824,7 @@ namespace FreeBodySolver
             {
                 var effLoads = BuildLineLoadsWithSelf();
                 var res = ModalAnalyzer.Run(nodes, lines, supports, nodeLoads, effLoads, 12);
-                using (var frm = new FreeBodySolver.UI.ModalForm(res, nodes, lines, supports, vibSensors)) frm.ShowDialog(this);
+                using (var frm = new FreeBodySolver.UI.ModalForm(res, nodes, lines, supports, vibSensors, walkPaths)) frm.ShowDialog(this);
             }
             catch (Exception ex) { MessageBox.Show(ex.Message, "Modal Analiz Hatası", MessageBoxButtons.OK, MessageBoxIcon.Error); }
         }
@@ -1005,7 +1006,7 @@ namespace FreeBodySolver
             {
                 SaveState();
                 currentFilePath = null; nodes.Clear(); lines.Clear(); supports.Clear(); nodeLoads.Clear(); lineLoads.Clear();
-                selectedNodeIds.Clear(); selectedLineIds.Clear(); nextLineId = 1; vibSensors.Clear();
+                selectedNodeIds.Clear(); selectedLineIds.Clear(); nextLineId = 1; vibSensors.Clear(); walkPaths.Clear();
                 zoom = 50f; pan = new PointF(canvas.Width / 2f, canvas.Height / 2f);
                 RefreshLists(); canvas.Invalidate();
             }
@@ -1103,6 +1104,7 @@ namespace FreeBodySolver
                     sw.WriteLine("[LINELOADS]"); foreach (var kv in lineLoads) foreach (var ld in kv.Value) sw.WriteLine($"{kv.Key};{ld.Value.ToString(CultureInfo.InvariantCulture)};{ld.Group};{ld.Dir.ToString()};{(ld.AddToMass ? 1 : 0)}");
                     sw.WriteLine("[DIMS]"); foreach (var d in manualDims) sw.WriteLine($"{d.A};{d.B};{(int)d.Kind};{d.Offset.X.ToString("R", CultureInfo.InvariantCulture)};{d.Offset.Y.ToString("R", CultureInfo.InvariantCulture)}");
                     sw.WriteLine("[SENSORS]"); foreach (var vs in vibSensors) sw.WriteLine($"{vs.Name.Replace(';', ',')};{vs.NodeId};{vs.Direction}");
+                    sw.WriteLine("[WALKPATHS]"); foreach (var wp in walkPaths) sw.WriteLine($"{wp.Name.Replace(';', ',')};{string.Join(",", wp.Pts)}");
                     sw.WriteLine("[DEFLGROUPS]");
                     foreach (var dg in deflectionGroups)
                     {
@@ -1148,7 +1150,7 @@ namespace FreeBodySolver
                     {
                         SaveState();
                         nodes.Clear(); lines.Clear(); supports.Clear(); nodeLoads.Clear(); selectedLineIds.Clear();
-                        lineLoads.Clear(); manualDims.Clear(); vibSensors.Clear(); CancelDimMode();
+                        lineLoads.Clear(); manualDims.Clear(); vibSensors.Clear(); walkPaths.Clear(); CancelDimMode();
                         deflectionGroups.Clear(); selectedDefl = null; deflDragging = false; deflDimHits.Clear(); SetDeflAddMode(false);
                         selectedNodeIds.Clear();
                         string currentSection = ""; int skippedLoads = 0;
@@ -1190,6 +1192,10 @@ namespace FreeBodySolver
                                 else if (currentSection == "[SENSORS]")
                                 {
                                     if (parts.Length >= 3) vibSensors.Add(new FreeBodySolver.Core.VibrationSensor { Name = parts[0], NodeId = int.Parse(parts[1]), Direction = parts[2] });
+                                }
+                                else if (currentSection == "[WALKPATHS]")
+                                {
+                                    if (parts.Length >= 2) { var wp = new FreeBodySolver.UI.WalkSimForm.WalkPath { Name = parts[0] }; foreach (var t in parts[1].Split(',')) if (int.TryParse(t, out int pn)) wp.Pts.Add(pn); if (wp.Pts.Count >= 2) walkPaths.Add(wp); }
                                 }
                                 else if (currentSection == "[DEFLGROUPS]")
                                 {
@@ -1472,6 +1478,7 @@ namespace FreeBodySolver
         private class ManualDim { public int A, B; public DimKind Kind; public PointF Offset; }
         private readonly List<ManualDim> manualDims = new List<ManualDim>();
         private readonly List<FreeBodySolver.Core.VibrationSensor> vibSensors = new List<FreeBodySolver.Core.VibrationSensor>();
+        private readonly List<FreeBodySolver.UI.WalkSimForm.WalkPath> walkPaths = new List<FreeBodySolver.UI.WalkSimForm.WalkPath>();
         private DimKind? dimMode = null;
         private int dimFirst = -1, dimSecond = -1;
         private Point dimHover;
@@ -2152,6 +2159,8 @@ namespace FreeBodySolver
                 {
                     nodeColor = Color.LimeGreen; // Düzlem dışı tutulmuşsa yeşil yap
                 }
+                if (vibSensors.Any(vs => vs.NodeId == id)) nodeColor = Color.Magenta;
+                if (id == highlightSensorNode) nodeColor = Color.Red;
                 if (isSelected) nodeColor = Color.Yellow; // Seçiliyse sarı öncelikli olsun
 
                 using (var brush = new SolidBrush(nodeColor)) g.FillEllipse(brush, p.X - NodeRadius, p.Y - NodeRadius, NodeRadius * 2, NodeRadius * 2);
@@ -2284,10 +2293,15 @@ namespace FreeBodySolver
 
             var miVs = new ToolStripMenuItem("Add Vibration Sensor (VS)...");
             miVs.Click += (s, e) => AddVibrationSensor();
-            var miVsLib = new ToolStripMenuItem("Vibration Sensors...");
-            miVsLib.Click += (s, e) => ShowVibrationSensorLibrary();
 
-            nodeContextMenu.Items.AddRange(new ToolStripItem[] { miSupport, miRemoveSupport, new ToolStripSeparator(), miLoad, new ToolStripSeparator(), miVs, miVsLib, new ToolStripSeparator(), miCopyMoveN, new ToolStripSeparator(), miDelete });
+            var miVsRem = new ToolStripMenuItem("Remove Vibration Sensor");
+            miVsRem.Click += (s, e) =>
+            {
+                var ids = new HashSet<int>(selectedNodeIds);
+                if (vibSensors.RemoveAll(v => ids.Contains(v.NodeId)) > 0) { SaveState(); RefreshLists(); canvas.Invalidate(); statusLabel.Text = "Vibration sensor kaldırıldı."; }
+            };
+            nodeContextMenu.Opening += (s, e) => { miVsRem.Enabled = vibSensors.Any(v => selectedNodeIds.Contains(v.NodeId)); miRemoveSupport.Enabled = selectedNodeIds.Any(id => supports.ContainsKey(id)); };
+            nodeContextMenu.Items.AddRange(new ToolStripItem[] { miSupport, miRemoveSupport, new ToolStripSeparator(), miLoad, new ToolStripSeparator(), miCopyMoveN, new ToolStripSeparator(), miDelete });
         }
 
         private void AddVibrationSensor()
@@ -2317,13 +2331,19 @@ namespace FreeBodySolver
                     SaveState();
                     lib.Add(new FreeBodySolver.Core.VibrationSensor { Name = name, NodeId = id, Direction = cd.SelectedItem.ToString(), X = pt.X, Y = pt.Y });
                     statusLabel.Text = $"{name} tanımlandı (Node {id}, {cd.SelectedItem}).";
+                    RefreshLists();
                 }
             }
         }
 
+        private int highlightSensorNode = -1;
+        private Form vibLibForm;
+
         private void ShowVibrationSensorLibrary()
         {
-            using (var f = new Form { Text = "Vibration Sensors", ClientSize = new Size(420, 300), StartPosition = FormStartPosition.CenterParent, MaximizeBox = false, MinimizeBox = false })
+            if (vibLibForm != null && !vibLibForm.IsDisposed) { vibLibForm.Activate(); return; }
+            var f = new Form { Text = "Vibration Sensors", ClientSize = new Size(420, 300), StartPosition = FormStartPosition.CenterParent, MaximizeBox = false, MinimizeBox = false };
+            vibLibForm = f;
             {
                 var lv = new ListView { View = View.Details, FullRowSelect = true, GridLines = true, Location = new Point(10, 10), Size = new Size(400, 240) };
                 lv.Columns.Add("Name", 100); lv.Columns.Add("Node", 60); lv.Columns.Add("Dir", 50); lv.Columns.Add("X", 90); lv.Columns.Add("Y", 90);
@@ -2334,12 +2354,21 @@ namespace FreeBodySolver
                         lv.Items.Add(new ListViewItem(new[] { v.Name, v.NodeId.ToString(), v.Direction, v.X.ToString("0.###"), v.Y.ToString("0.###") }));
                 };
                 fill();
+                lv.SelectedIndexChanged += (s, e) =>
+                {
+                    highlightSensorNode = lv.SelectedItems.Count > 0 ? int.Parse(lv.SelectedItems[0].SubItems[1].Text) : -1;
+                    selectedNodeIds.Clear(); if (highlightSensorNode >= 0) selectedNodeIds.Add(highlightSensorNode);
+                    SyncListSelections();
+                    canvas.Invalidate();
+                };
+                f.FormClosed += (s, e) => { highlightSensorNode = -1; canvas.Invalidate(); };
                 var del = new Button { Text = "Delete", Location = new Point(10, 262), Width = 90 };
-                del.Click += (s, e) => { foreach (ListViewItem it in lv.SelectedItems) vibSensors.RemoveAll(q => q.Name == it.Text); fill(); };
-                var close = new Button { Text = "Close", Location = new Point(320, 262), Width = 90, DialogResult = DialogResult.Cancel };
+                del.Click += (s, e) => { foreach (ListViewItem it in lv.SelectedItems) vibSensors.RemoveAll(q => q.Name == it.Text); fill(); highlightSensorNode = -1; RefreshLists(); canvas.Invalidate(); };
+                var close = new Button { Text = "Close", Location = new Point(320, 262), Width = 90 };
+                close.Click += (s, e) => f.Close();
                 f.Controls.AddRange(new Control[] { lv, del, close });
                 f.CancelButton = close;
-                f.ShowDialog(this);
+                f.Show(this);
             }
         }
 

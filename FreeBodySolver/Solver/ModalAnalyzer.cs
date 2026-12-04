@@ -19,6 +19,8 @@ namespace FreeBodySolver.Solver
         public double[] ShapeScale;
         public double[] PartX, PartY, SumX, SumY;
         public double TotalMass;
+        public List<int> ReactDofs;
+        public double[][] ReactShape;
         public int ModeCount { get { return Omega == null ? 0 : Omega.Length; } }
     }
 
@@ -51,7 +53,7 @@ namespace FreeBodySolver.Solver
                 double ic = FemSolver.IsImperial ? 1.15822e-10 : 1e-12;
                 double a = gen.Area * ac, iy = gen.Iyy * ic, iz = gen.Izz * ic;
                 if (prof.IsDoubleProfile) { a *= 2; iy *= 2; iz *= 2; }
-                if (prof.GrossArea > 0) { a = prof.GrossArea * 1e-6; iy = prof.GrossIx * 1e-12; iz = prof.GrossIy * 1e-12; }
+                if (prof.GrossArea > 0) { a = prof.GrossArea * ac; iy = prof.GrossIx * ic; iz = prof.GrossIy * ic; }
                 props[prof.Name] = (a, iy, iz);
                 selfArea[prof.Name] = prof.GrossArea > 0 ? prof.GrossArea : gen.Area * (prof.IsDoubleProfile ? 2 : 1);
             }
@@ -209,6 +211,8 @@ namespace FreeBodySolver.Solver
 				PartX = new double[nm], PartY = new double[nm], SumX = new double[nm], SumY = new double[nm]
 			};
 			double cx = 0, cy = 0;
+			res.ReactDofs = Enumerable.Range(0, nDof).Where(i => fixedDof[i] && i % 3 != 2).ToList();
+			res.ReactShape = new double[nm][];
 			for (int m = 0; m < nm; m++)
 			{
 				int col = order[m];
@@ -244,6 +248,13 @@ namespace FreeBodySolver.Solver
 					if (full[big] < 0) for (int i = 0; i < nDof; i++) full[i] = -full[i];
 				}
 				res.Shapes[m] = full;
+				res.ReactShape[m] = new double[res.ReactDofs.Count];
+				for (int k = 0; k < res.ReactDofs.Count; k++)
+				{
+					double rs = 0; int fd = res.ReactDofs[k];
+					for (int j = 0; j < nDof; j++) if (!fixedDof[j]) rs += K[fd, j] * full[j];
+					res.ReactShape[m][k] = rs * res.ShapeScale[m];
+				}
 			}
             return res;
         }

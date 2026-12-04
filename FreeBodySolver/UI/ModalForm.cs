@@ -12,6 +12,7 @@ namespace FreeBodySolver.UI
     {
         private readonly ModalResult res;
         private readonly List<FreeBodySolver.Core.VibrationSensor> sensorList;
+        private readonly List<WalkSimForm.WalkPath> walkPaths;
         private readonly Dictionary<int, PointF> nodes;
         private readonly List<Line> lines;
         private readonly Dictionary<int, SupportCondition> supports;
@@ -40,9 +41,10 @@ namespace FreeBodySolver.UI
 
         private class DoubleBufferedPanel : Panel { public DoubleBufferedPanel() { DoubleBuffered = true; ResizeRedraw = true; } }
 
-        public ModalForm(ModalResult result, Dictionary<int, PointF> nodes, List<Line> lines, Dictionary<int, SupportCondition> supports, List<FreeBodySolver.Core.VibrationSensor> sensors = null)
+        public ModalForm(ModalResult result, Dictionary<int, PointF> nodes, List<Line> lines, Dictionary<int, SupportCondition> supports, List<FreeBodySolver.Core.VibrationSensor> sensors = null, List<WalkSimForm.WalkPath> walkPaths = null)
         {
             this.sensorList = sensors ?? new List<FreeBodySolver.Core.VibrationSensor>();
+            this.walkPaths = walkPaths ?? new List<WalkSimForm.WalkPath>();
             res = result; this.nodes = nodes; this.lines = lines; this.supports = supports;
             Text = "Modal Analiz Sonuçları";
             Size = new Size(1100, 700);
@@ -78,7 +80,7 @@ namespace FreeBodySolver.UI
             btnPart.Click += (s, e) => ShowParticipation();
             bar.Controls.AddRange(new Control[] { btnAnim, lblS, numScale, chkUndeformed, btnPart });
             var btnWalk = new Button { Text = "Yürüyüş Simülasyonu", Location = new Point(500, 5), Size = new Size(140, 26) };
-            btnWalk.Click += (s, e) => new WalkSimForm(res, nodes, lines, supports, sensorList).Show(this);
+            btnWalk.Click += (s, e) => new WalkSimForm(res, nodes, lines, supports, sensorList, walkPaths).Show(this);
             bar.Controls.Add(btnWalk);
 
             lblInfo.Dock = DockStyle.Bottom; lblInfo.Height = 24; lblInfo.TextAlign = ContentAlignment.MiddleLeft;
