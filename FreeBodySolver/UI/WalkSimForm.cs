@@ -36,6 +36,8 @@ namespace FreeBodySolver.UI
 
         private List<VibrationSensor> sensors = new List<VibrationSensor>();
         private readonly List<VibrationSensor> sourceSensors;
+        private bool showUndeformed;
+        private const string SymPlay = "\u25B6", SymPause = "\u275A\u275A", SymStop = "\u25A0";
         private double[][] acc, disp, qs, loadHist;
         private readonly Panel plotLoad = new BufPanel();
         private readonly Panel plotReact = new BufPanel();
@@ -59,7 +61,7 @@ namespace FreeBodySolver.UI
             sourceSensors = modelSensors ?? new List<VibrationSensor>();
             paths = modelPaths ?? new List<WalkPath>();
             res = result; this.nodes = nodes; this.lines = lines; this.supports = supports ?? new Dictionary<int, SupportCondition>();
-            Text = "Yürüyüş Simülasyonu (Konfor)";
+            Text = "Walking Simulation (Comfort)";
             Size = new Size(1250, 760);
             StartPosition = FormStartPosition.CenterParent;
             accUnit = imp ? "ft/s²" : "m/s²";
@@ -77,17 +79,17 @@ namespace FreeBodySolver.UI
                 bar.Controls.Add(num);
                 x += w + 10;
             };
-            add(imp ? "Ağırlık (lb):" : "Ağırlık (kg):", numWeight, 1, 5000, imp ? 165 : 75, 5, 0, 60);
-            var lblPace = new Label { Text = "Yürüyüş hızı:", Location = new Point(x, 12), AutoSize = true };
+            add(imp ? "Weight (lb):" : "Weight (kg):", numWeight, 1, 5000, imp ? 165 : 75, 5, 0, 60);
+            var lblPace = new Label { Text = "Walking pace:", Location = new Point(x, 12), AutoSize = true };
             bar.Controls.Add(lblPace);
             x += lblPace.PreferredWidth + 4;
             cmbPace.DropDownStyle = ComboBoxStyle.DropDownList;
-            cmbPace.Items.AddRange(new object[] { "Özel", "Very slow (1.25 Hz)", "Slow (1.60 Hz)", "Moderate (1.85 Hz)", "Fast (2.10 Hz)" });
+            cmbPace.Items.AddRange(new object[] { "Custom", "Very slow (1.25 Hz)", "Slow (1.60 Hz)", "Moderate (1.85 Hz)", "Fast (2.10 Hz)" });
             cmbPace.SelectedIndex = 0;
             cmbPace.Location = new Point(x, 9); cmbPace.Width = 140;
             bar.Controls.Add(cmbPace);
             x += 150;
-            add("Adım frek. (Hz):", numFs, 0.5m, 4m, 2.0m, 0.1m, 2, 55);
+            add("Step freq. (Hz):", numFs, 0.5m, 4m, 2.0m, 0.1m, 2, 55);
             double[] paceHz = { 0, 1.25, 1.6, 1.85, 2.1 };
             double spd = imp ? 3.28084 : 1.0;
             double[] paceV = { 0, 0.875 * spd, 1.12 * spd, 1.295 * spd, 1.47 * spd };
@@ -110,20 +112,24 @@ namespace FreeBodySolver.UI
             };
             numFs.ValueChanged += paceChanged;
             numSpeed.ValueChanged += paceChanged;
-            add(imp ? "Hız (ft/s):" : "Hız (m/s):", numSpeed, 0.1m, 20m, imp ? 4.3m : 1.3m, 0.1m, 2, 55);
-            add("Sönüm (%):", numDamp, 0.1m, 20m, 1.0m, 0.1m, 1, 50);
-            add("Ölçek:", numScale, 1, 100000, 500, 100, 0, 65);
-            btnRun.Text = "Hesapla ve Oynat"; btnRun.Location = new Point(x, 7); btnRun.Size = new Size(120, 26);
+            add(imp ? "Speed (ft/s):" : "Speed (m/s):", numSpeed, 0.1m, 20m, imp ? 4.3m : 1.3m, 0.1m, 2, 55);
+            add("Damping (%):", numDamp, 0.1m, 20m, 1.0m, 0.1m, 1, 50);
+            add("Scale:", numScale, 1, 100000, 500, 100, 0, 65);
+            btnRun.Text = SymPlay; btnRun.Font = new Font("Segoe UI Symbol", 11f); btnRun.Location = new Point(x, 7); btnRun.Size = new Size(50, 26);
             btnRun.Click += (s, e) => RunSimulation();
-            btnPlay.Text = "Durdur"; btnPlay.Location = new Point(x + 126, 7); btnPlay.Size = new Size(80, 26); btnPlay.Enabled = false;
+            btnPlay.Text = SymPause; btnPlay.Font = new Font("Segoe UI Symbol", 11f); btnPlay.Location = new Point(x + 56, 7); btnPlay.Size = new Size(50, 26); btnPlay.Enabled = false;
             btnPlay.Click += (s, e) => TogglePlay();
-            chkLoop.Text = "Sürekli döngü"; chkLoop.AutoSize = true; chkLoop.Location = new Point(x + 214, 10);
+            chkLoop.Text = "Loop"; chkLoop.AutoSize = true; chkLoop.Location = new Point(x + 114, 10);
             bar.Controls.AddRange(new Control[] { btnRun, btnPlay, chkLoop });
+            var btnUndef = new Button { Text = SymStop, Font = new Font("Segoe UI Symbol", 11f), Location = new Point(x + 56, 38), Size = new Size(50, 26) };
+            btnUndef.Click += (s, e) => { if (qs == null) return; timer.Stop(); tNow = 0; SetPlayState(false); showUndeformed = true; Redraw(); };
+            new ToolTip().SetToolTip(btnUndef, "Undeformed Shape"); new ToolTip().SetToolTip(btnRun, "Run and Play"); new ToolTip().SetToolTip(btnPlay, "Pause / Resume");
+            bar.Controls.Add(btnUndef);
             bar.Height = 70;
             var btnVs = new Button { Text = "Vibration Sensors", Location = new Point(6, 38), Size = new Size(130, 26) };
             btnVs.Click += (s, e) => ShowSensorList();
             bar.Controls.Add(btnVs);
-            var btnPaths = new Button { Text = "Patikalar...", Location = new Point(146, 38), Size = new Size(90, 26) };
+            var btnPaths = new Button { Text = "Paths...", Location = new Point(146, 38), Size = new Size(90, 26) };
             btnPaths.Click += (s, e) => ShowPathList();
             lblPath.AutoSize = true; lblPath.Location = new Point(246, 44);
             bar.Controls.AddRange(new Control[] { btnPaths, lblPath });
@@ -138,12 +144,12 @@ namespace FreeBodySolver.UI
             var right = new Panel { Dock = DockStyle.Fill };
             plotAcc.Dock = DockStyle.Fill; plotAcc.Margin = new Padding(0, 0, 0, 2); plotAcc.BackColor = Color.White;
             plotDisp.Dock = DockStyle.Fill; plotDisp.Margin = new Padding(0, 0, 0, 2); plotDisp.BackColor = Color.White;
-            plotAcc.Paint += (s, e) => DrawPlot(e.Graphics, plotAcc.ClientRectangle, "İvme", acc, accUnit, accLimit, null, true);
+            plotAcc.Paint += (s, e) => DrawPlot(e.Graphics, plotAcc.ClientRectangle, "Acceleration", acc, accUnit, accLimit, null, true);
             plotDisp.Paint += (s, e) => DrawPlot(e.Graphics, plotDisp.ClientRectangle, "Deplasman", disp, dispUnit, 0.0);
             plotLoad.Dock = DockStyle.Fill; plotLoad.Margin = new Padding(0); plotLoad.BackColor = Color.White;
-            plotLoad.Paint += (s, e) => DrawPlot(e.Graphics, plotLoad.ClientRectangle, "Yük", loadHist, imp ? "kip" : "kN", 0.0, new[] { "Yük" });
+            plotLoad.Paint += (s, e) => DrawPlot(e.Graphics, plotLoad.ClientRectangle, "Load", loadHist, imp ? "kip" : "kN", 0.0, new[] { "Load" });
             plotReact.Dock = DockStyle.Fill; plotReact.Margin = new Padding(0, 0, 0, 2); plotReact.BackColor = Color.White;
-            plotReact.Paint += (s, e) => DrawPlot(e.Graphics, plotReact.ClientRectangle, "Mesnet Tepkileri", reactHist, imp ? "kip" : "kN", 0.0, reactNames);
+            plotReact.Paint += (s, e) => DrawPlot(e.Graphics, plotReact.ClientRectangle, "Support Reactions", reactHist, imp ? "kip" : "kN", 0.0, reactNames);
             var plotTable = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4, Margin = new Padding(0), Padding = new Padding(0) };
             plotTable.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
             for (int ri = 0; ri < 4; ri++) plotTable.RowStyles.Add(new RowStyle(SizeType.Percent, 25f));
@@ -166,17 +172,24 @@ namespace FreeBodySolver.UI
             {
                 tNow += 0.03;
                 if (chkLoop.Checked) { if (tNow >= Math.Min(T, tWalk + 0.3)) tNow = 0; }
-                else if (tNow >= tWalk) { tNow = tWalk; timer.Stop(); btnPlay.Text = "Tekrar"; }
+                else if (tNow >= tWalk) { tNow = tWalk; timer.Stop(); SetPlayState(false); }
                 Redraw();
             };
             FormClosed += (s, e) => timer.Stop();
         }
 
+        private void SetPlayState(bool playing)
+        {
+            btnPlay.Text = playing ? SymPause : SymPlay;
+            btnPlay.ForeColor = playing ? Color.Black : Color.Gray;
+        }
+
         private void TogglePlay()
         {
             if (acc == null) return;
-            if (timer.Enabled) { timer.Stop(); btnPlay.Text = "Devam"; }
-            else { if (tNow >= tWalk) tNow = 0; timer.Start(); btnPlay.Text = "Durdur"; }
+            showUndeformed = false;
+            if (timer.Enabled) { timer.Stop(); SetPlayState(false); }
+            else { if (tNow >= tWalk) tNow = 0; timer.Start(); SetPlayState(true); }
         }
 
         private void Redraw() { canvas.Invalidate(); plotAcc.Invalidate(); plotDisp.Invalidate(); plotLoad.Invalidate(); plotReact.Invalidate(); }
@@ -185,16 +198,16 @@ namespace FreeBodySolver.UI
         {
             timer.Stop();
             acc = null; disp = null; qs = null; loadHist = null; reactHist = null; nSteps = 0; tNow = 0;
-            btnPlay.Enabled = false; btnPlay.Text = "Durdur";
+            btnPlay.Enabled = false; SetPlayState(true);
             Redraw();
         }
 
         private void UpdatePathLabel()
         {
             string a = pathStartId >= 0 ? "N" + pathStartId : "?", b = pathEndId >= 0 ? "N" + pathEndId : "?";
-            if (pathStartId < 0 && pathEndId < 0) lblPath.Text = "Patika: varsayılan (en üst seviye, soldan sağa)";
-            else if (pathIds.Count >= 2 && pathX != null && pathStartId >= 0 && pathEndId >= 0) lblPath.Text = $"Patika: {a} → {b}  (uzunluk = {pathX[pathX.Length - 1]:0.00} {(imp ? "ft" : "m")})";
-            else lblPath.Text = $"Patika: {a} → {b}";
+            if (pathStartId < 0 && pathEndId < 0) lblPath.Text = "Path: default (top level, left to right)";
+            else if (pathIds.Count >= 2 && pathX != null && pathStartId >= 0 && pathEndId >= 0) lblPath.Text = $"Path: {a} → {b}  (length = {pathX[pathX.Length - 1]:0.00} {(imp ? "ft" : "m")})";
+            else lblPath.Text = $"Path: {a} → {b}";
         }
 
         public class WalkPath { public string Name; public List<int> Pts = new List<int>(); }
@@ -225,13 +238,13 @@ namespace FreeBodySolver.UI
         private void AddPath()
         {
             var ids = selNodes.Where(i => res.NodeMap.ContainsKey(i) && nodes.ContainsKey(i)).ToList();
-            if (ids.Count < 2) { MessageBox.Show("Patika için tuvalde en az iki node seçin (Ctrl ile çoklu seçim).", "Bilgi", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
+            if (ids.Count < 2) { MessageBox.Show("Select at least two nodes on the canvas for a path (Ctrl for multi-select).", "Info", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
             double spanX = ids.Max(i => nodes[i].X) - ids.Min(i => nodes[i].X), spanY = ids.Max(i => nodes[i].Y) - ids.Min(i => nodes[i].Y);
             ids = spanX >= spanY ? ids.OrderBy(i => nodes[i].X).ThenBy(i => nodes[i].Y).ToList() : ids.OrderBy(i => nodes[i].Y).ThenBy(i => nodes[i].X).ToList();
             for (int i = 1; i < ids.Count; i++)
             {
                 var chk = ShortestPath(ids[i - 1], ids[i]);
-                if (chk == null || chk.Count < 2) { MessageBox.Show("N" + ids[i - 1] + " ile N" + ids[i] + " arasında çizgilerle bağlı bir yol bulunamadı.", "Bilgi", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
+                if (chk == null || chk.Count < 2) { MessageBox.Show("No connected route through lines found between N" + ids[i - 1] + " and N" + ids[i] + ".", "Info", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
             }
             int k = 1; string nm;
             do { nm = "P" + k++; } while (paths.Any(p => p.Name == nm));
@@ -262,9 +275,9 @@ namespace FreeBodySolver.UI
         private void ShowPathDefineMenu(Point loc)
         {
             var cm = new ContextMenuStrip();
-            var ok = new ToolStripMenuItem("Patikayı Tanımla") { Enabled = selNodes.Count >= 2 };
+            var ok = new ToolStripMenuItem("Define Path") { Enabled = selNodes.Count >= 2 };
             ok.Click += (s, e) => { int before = paths.Count; AddPath(); if (paths.Count > before) EndPathDefine(); };
-            var cancel = new ToolStripMenuItem("İptal");
+            var cancel = new ToolStripMenuItem("Cancel");
             cancel.Click += (s, e) => EndPathDefine();
             cm.Items.AddRange(new ToolStripItem[] { ok, cancel });
             cm.Show(canvas, loc);
@@ -273,11 +286,11 @@ namespace FreeBodySolver.UI
         private void ShowPathList()
         {
             if (pathForm != null && !pathForm.IsDisposed) { pathForm.Activate(); return; }
-            var f = new Form { Text = "Patikalar", ClientSize = new Size(460, 300), StartPosition = FormStartPosition.CenterParent, MaximizeBox = false, MinimizeBox = false };
+            var f = new Form { Text = "Paths", ClientSize = new Size(460, 300), StartPosition = FormStartPosition.CenterParent, MaximizeBox = false, MinimizeBox = false };
             pathForm = f;
             {
                 var lv = new ListView { View = View.Details, FullRowSelect = true, GridLines = true, HideSelection = false, MultiSelect = false, Location = new Point(10, 10), Size = new Size(440, 240) };
-                lv.Columns.Add("Ad", 50); lv.Columns.Add("Noktalar", 240); lv.Columns.Add("Uzunluk (" + (imp ? "ft" : "m") + ")", 100);
+                lv.Columns.Add("Name", 50); lv.Columns.Add("Points", 240); lv.Columns.Add("Length (" + (imp ? "ft" : "m") + ")", 100);
                 bool filling = false;
                 Action fill = () =>
                 {
@@ -294,15 +307,15 @@ namespace FreeBodySolver.UI
                     int i = lv.SelectedIndices[0];
                     if (i != activePath) ActivatePath(i);
                 };
-                var add = new Button { Text = "Ekle (seçili node'lardan)", Location = new Point(10, 262), Width = 150 };
+                var add = new Button { Text = "Add (from selected nodes)", Location = new Point(10, 262), Width = 150 };
                 pathFill = fill;
                 add.Click += (s, e) =>
                 {
                     definingPath = true; selNodes.Clear(); canvas.Invalidate();
-                    lblPath.Text = "Patika tanımlama: node'ları seçin (Ctrl), sağ tık → Patikayı Tanımla";
+                    lblPath.Text = "Path definition: select nodes (Ctrl), right-click → Define Path";
                     f.Hide();
                 };
-                var flip = new Button { Text = "Yönü Çevir", Location = new Point(170, 262), Width = 90 };
+                var flip = new Button { Text = "Reverse", Location = new Point(170, 262), Width = 90 };
                 flip.Click += (s, e) =>
                 {
                     if (lv.SelectedIndices.Count == 0) return;
@@ -310,7 +323,7 @@ namespace FreeBodySolver.UI
                     paths[i].Pts.Reverse();
                     ActivatePath(i); fill();
                 };
-                var del = new Button { Text = "Sil", Location = new Point(270, 262), Width = 70 };
+                var del = new Button { Text = "Delete", Location = new Point(270, 262), Width = 70 };
                 del.Click += (s, e) =>
                 {
                     if (lv.SelectedIndices.Count == 0) return;
@@ -319,7 +332,7 @@ namespace FreeBodySolver.UI
                     if (i == activePath) ActivatePath(-1); else if (i < activePath) activePath--;
                     fill();
                 };
-                var close = new Button { Text = "Kapat", Location = new Point(370, 262), Width = 80 };
+                var close = new Button { Text = "Close", Location = new Point(370, 262), Width = 80 };
                 close.Click += (s, e) => f.Close();
                 f.Controls.AddRange(new Control[] { lv, add, flip, del, close });
                 f.CancelButton = close;
@@ -395,15 +408,15 @@ namespace FreeBodySolver.UI
         private void RunSimulation()
         {
             timer.Stop();
-            if (pathStartId >= 0 != pathEndId >= 0) { MessageBox.Show("Patika için hem başlangıç hem bitiş node'unu seçin (sağ tık).", "Bilgi", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
-            if (!BuildPath()) { MessageBox.Show("Patika oluşturulamadı (en üst seviyede en az iki node veya seçilen noktalar arasında bağlantı gerekli).", "Bilgi", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
+            if (pathStartId >= 0 != pathEndId >= 0) { MessageBox.Show("Select both a start and an end node for the path (right-click).", "Info", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
+            if (!BuildPath()) { MessageBox.Show("Path could not be created (at least two top-level nodes or a connection between the selected points is required).", "Info", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
             UpdatePathLabel();
 
             sensors = sourceSensors.Where(vs => nodes.ContainsKey(vs.NodeId) && res.NodeMap.ContainsKey(vs.NodeId)).ToList();
             if (sensors.Count == 0)
             {
-                int mid = pathIds[pathIds.Count / 2];
-                sensors.Add(new VibrationSensor { Name = "VS (otomatik)", NodeId = mid, Direction = "Y" });
+                MessageBox.Show("Define at least one Vibration Sensor (VS) before running.\r\n\r\nSelect a node on the canvas and right-click 'Add Vibration Sensor (VS)...' or use the 'Vibration Sensors' button.", "VS Required", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
             }
 
             double W = (double)numWeight.Value / 1000.0;
@@ -486,17 +499,17 @@ namespace FreeBodySolver.UI
                 if (pct / lim > worstRatio) { worstRatio = pct / lim; worstPct = pct; worstLimit = lim; worstF = fdom; worstName = sensors[i].Name; }
                 double rms = Math.Sqrt(acc[i].Sum(z => z * z) / nSteps);
                 double pd = disp[i].Max(z => Math.Abs(z));
-                sb.Append($"{sensors[i].Name} (N{sensors[i].NodeId},{sensors[i].Direction}): a_max={pk:0.0000} {accUnit} ({pct:0.000}%g, f={fdom:0.00} Hz, sınır={lim:0.00}%g), a_rms={rms:0.0000}, u_max={pd:0.000} {dispUnit}     ");
+                sb.Append($"{sensors[i].Name} (N{sensors[i].NodeId},{sensors[i].Direction}): a_max={pk:0.0000} {accUnit} ({pct:0.000}%g, f={fdom:0.00} Hz, limit={lim:0.00}%g), a_rms={rms:0.0000}, u_max={pd:0.000} {dispUnit}     ");
             }
             accLimit = worstLimit / 100.0 * gAcc;
             accLimitLabel = $"±{worstLimit:0.00}%g (f={worstF:0.00} Hz)";
             string accCheck = worstPct <= worstLimit
-                ? $"  Konfor (pik ivme, AISC DG11): UYGUN - maks. {worstPct:0.000}%g <= {worstLimit:0.00}%g @ {worstF:0.00} Hz ({worstName})"
-                : $"  Konfor (pik ivme, AISC DG11): AŞILDI - maks. {worstPct:0.000}%g > {worstLimit:0.00}%g @ {worstF:0.00} Hz ({worstName})";
+                ? $"  Comfort (peak acceleration, AISC DG11): OK - max {worstPct:0.000}%g <= {worstLimit:0.00}%g @ {worstF:0.00} Hz ({worstName})"
+                : $"  Comfort (peak acceleration, AISC DG11): EXCEEDED - max {worstPct:0.000}%g > {worstLimit:0.00}%g @ {worstF:0.00} Hz ({worstName})";
             lblInfo.Text = ModeInfoText(fs) + Environment.NewLine + accCheck + Environment.NewLine + sb.ToString();
 
-            tNow = 0;
-            btnPlay.Enabled = true; btnPlay.Text = "Durdur";
+            tNow = 0; showUndeformed = false;
+            btnPlay.Enabled = true; SetPlayState(true);
             timer.Start();
             Redraw();
         }
@@ -512,7 +525,7 @@ namespace FreeBodySolver.UI
         private string ModeInfoText(double fs)
         {
             if (res.ModeCount == 0) return "";
-            var sbi = new System.Text.StringBuilder($"  Mod 1: T = {res.Period[0]:0.0000} s, f = {res.Frequency[0]:0.0000} Hz");
+            var sbi = new System.Text.StringBuilder($"  Mode 1: T = {res.Period[0]:0.0000} s, f = {res.Frequency[0]:0.0000} Hz");
             var hits = new List<string>();
             for (int h = 1; h <= 3; h++)
             {
@@ -521,20 +534,20 @@ namespace FreeBodySolver.UI
                 {
                     double fn = res.Frequency[m];
                     if (fn > 0 && Math.Abs(fh - fn) / fn <= 0.10)
-                        hits.Add($"{h}. harmonik ({fh:0.00} Hz) ~ Mod {m + 1} ({fn:0.00} Hz)");
+                        hits.Add($"harmonic {h} ({fh:0.00} Hz) ~ Mode {m + 1} ({fn:0.00} Hz)");
                 }
             }
             if (hits.Count > 0)
             {
                 lblWarn.Font = new Font(Font, FontStyle.Bold);
                 lblWarn.ForeColor = Color.Red;
-                lblWarn.Text = "  \u26A0 REZONANS UYARISI: " + string.Join("; ", hits);
+                lblWarn.Text = "  \u26A0 RESONANCE WARNING: " + string.Join("; ", hits);
             }
             else
             {
                 lblWarn.Font = new Font(Font, FontStyle.Regular);
                 lblWarn.ForeColor = Color.Black;
-                lblWarn.Text = "  Rezonans riski: yok (adım harmonikleri doğal frekanslardan %10'dan fazla uzak)";
+                lblWarn.Text = "  Resonance risk: none (step harmonics are more than 10% away from natural frequencies)";
             }
             return sbi.ToString();
         }
@@ -689,8 +702,8 @@ namespace FreeBodySolver.UI
                 f.AcceptButton = ok; f.CancelButton = cancel;
                 if (f.ShowDialog(this) != DialogResult.OK) return false;
                 string name = tn.Text.Trim();
-                if (name.Length == 0 || name.Contains(";")) { MessageBox.Show("Geçerli bir isim girin.", "Hata", MessageBoxButtons.OK, MessageBoxIcon.Warning); return false; }
-                if (sourceSensors.Any(q => q.Name.Equals(name, StringComparison.OrdinalIgnoreCase))) { MessageBox.Show("Bu isimde bir sensör zaten var.", "Hata", MessageBoxButtons.OK, MessageBoxIcon.Warning); return false; }
+                if (name.Length == 0 || name.Contains(";")) { MessageBox.Show("Enter a valid name.", "Error", MessageBoxButtons.OK, MessageBoxIcon.Warning); return false; }
+                if (sourceSensors.Any(q => q.Name.Equals(name, StringComparison.OrdinalIgnoreCase))) { MessageBox.Show("A sensor with this name already exists.", "Error", MessageBoxButtons.OK, MessageBoxIcon.Warning); return false; }
                 var pt = nodes[id];
                 sourceSensors.Add(new VibrationSensor { Name = name, NodeId = id, Direction = cd.SelectedItem.ToString(), X = pt.X, Y = pt.Y });
                 canvas.Invalidate();
@@ -715,7 +728,7 @@ namespace FreeBodySolver.UI
                 return new PointF(ccx + (bx - ccx) * viewZoom + viewPan.X, ccy + (by - ccy) * viewZoom + viewPan.Y);
             };
 
-            int fr = qs == null ? -1 : Math.Min(nSteps - 1, (int)(tNow / dt));
+            int fr = qs == null || showUndeformed ? -1 : Math.Min(nSteps - 1, (int)(tNow / dt));
             double mag = (double)numScale.Value;
             Func<int, PointF> def = id =>
             {
@@ -807,7 +820,7 @@ namespace FreeBodySolver.UI
             if (numFs.Value > 0)
             {
                 double stepLen = (double)numSpeed.Value / (double)numFs.Value;
-                g.DrawString($"Adım boyu = {stepLen:0.00} {(imp ? "ft" : "m")}  (adım aralığı = {1.0 / (double)numFs.Value:0.00} s)", Font, Brushes.Black, 8, 24);
+                g.DrawString($"Step length = {stepLen:0.00} {(imp ? "ft" : "m")}  (step interval = {1.0 / (double)numFs.Value:0.00} s)", Font, Brushes.Black, 8, 24);
             }
         }
 

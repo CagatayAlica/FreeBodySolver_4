@@ -27,16 +27,55 @@ namespace FreeBodySolver.UI
         private double phase = 0;
         private bool animating = false;
 
-        private void ShowParticipation()
+        private void ShowDetails()
         {
-            var f = new Form { Text = "Modal Participation Ratios", Size = new Size(640, 480), StartPosition = FormStartPosition.CenterParent };
-            var g = new DataGridView { Dock = DockStyle.Fill, ReadOnly = true, AllowUserToAddRows = false, RowHeadersVisible = false, AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill };
-            g.Columns.Add("m", "Mod"); g.Columns.Add("t", "Periyot T (s)");
-            g.Columns.Add("x", "UX"); g.Columns.Add("y", "UY"); g.Columns.Add("sx", "Sum UX"); g.Columns.Add("sy", "Sum UY");
+            bool imp = FemSolver.IsImperial;
+            string mu = imp ? "kip·s²/ft" : "kN·s²/m (ton)";
+            var sb = new System.Text.StringBuilder();
+            sb.AppendLine("MODAL ANALYSIS DETAILS");
+            sb.AppendLine("==========================================");
+            sb.AppendLine($"Total DOF: {res.DofTotal}  |  Mass (dynamic): {res.DofMass}  |  Static (condensed): {res.DofStatic}  |  Restrained: {res.DofFixed}");
+            sb.AppendLine($"Free mass  Σmx = {res.TotalMass:0.#####} {mu}   Σmy = {res.TotalMassY:0.#####} {mu}  (excluding mass at restrained DOFs)");
+            sb.AppendLine();
+            sb.AppendLine("HOW THE MODAL PARTICIPATION MASS RATIO IS CALCULATED");
+            sb.AppendLine("------------------------------------------------------------------");
+            sb.AppendLine("1) K and the diagonal M matrices are assembled. M: member mass (self-weight/g, half to each end) + 'Add To Mass' loads/g.");
+            sb.AppendLine("   Only the X and Y translational DOFs carry mass; the rotational (Rz) DOF has no mass.");
+            sb.AppendLine("2) Restrained DOFs are removed. Massless DOFs (Rz etc.) are condensed with Guyan reduction: Kred = Kaa - Kab·Kbb⁻¹·Kba.");
+            sb.AppendLine("3) Converted to standard form: A = M⁻½·Kred·M⁻½; eigenvalues (ω²) and eigenvectors V are found with the Jacobi method.");
+            sb.AppendLine("4) Mode shape φ = M⁻½·V, so that φᵀ·M·φ = 1 (mass-normalized).");
+            sb.AppendLine("5) Modal participation factor (Γ):");
+            sb.AppendLine("      Γx = Σ φ_i · m_i   (X DOFs only)");
+            sb.AppendLine("      Γy = Σ φ_i · m_i   (Y DOFs only)");
+            sb.AppendLine("6) Effective modal mass and ratio:");
+            sb.AppendLine("      M_eff,x = Γx²          UX = Γx² / Σmx");
+            sb.AppendLine("      M_eff,y = Γy²          UY = Γy² / Σmy");
+            sb.AppendLine("7) Cumulative sum: ΣUX = UX₁+UX₂+...  (approaches 100% when all modes are included).");
+            sb.AppendLine();
+            sb.AppendLine("NOTES");
+            sb.AppendLine("- Σmx/Σmy include only the mass of free (unrestrained) DOFs; mass at supports is not in the denominator.");
+            sb.AppendLine("- The number of computed modes is limited (maxModes); missing modes lower the Σ values.");
+            sb.AppendLine("- Σ >= 90% is generally accepted (e.g. ASCE 7 / Eurocode 8 criterion).");
+            sb.AppendLine();
+            sb.AppendLine("RESULTS BY MODE");
+            sb.AppendLine("Mod |   ω (rad/s) |    f (Hz) |    T (s) |        Γx |        Γy |  Meff,x (" + mu + ") | UX %  | ΣUX % |  Meff,y | UY %  | ΣUY %");
             for (int i = 0; i < res.ModeCount; i++)
-                g.Rows.Add(i + 1, res.Period[i].ToString("0.0000"), res.PartX[i].ToString("0.0000"), res.PartY[i].ToString("0.0000"), res.SumX[i].ToString("0.0000"), res.SumY[i].ToString("0.0000"));
-            f.Controls.Add(g);
+            {
+                double gxm = res.GammaX != null ? res.GammaX[i] : 0, gym = res.GammaY != null ? res.GammaY[i] : 0;
+                sb.AppendLine($"{i + 1,3} | {res.Omega[i],10:0.0000} | {res.Frequency[i],9:0.0000} | {res.Period[i],8:0.0000} | {gxm,9:0.0000} | {gym,9:0.0000} | {gxm * gxm,12:0.00000} | {res.PartX[i] * 100,5:0.00} | {res.SumX[i] * 100,6:0.00} | {gym * gym,8:0.00000} | {res.PartY[i] * 100,5:0.00} | {res.SumY[i] * 100,6:0.00}");
+            }
+            int n = res.ModeCount;
+            if (n > 0)
+            {
+                sb.AppendLine();
+                sb.AppendLine($"Cumulative at last mode: ΣUX = {res.SumX[n - 1] * 100:0.00}%, ΣUY = {res.SumY[n - 1] * 100:0.00}%");
+                sb.AppendLine($"Dominant X mode: {Array.IndexOf(res.PartX, res.PartX.Max()) + 1} (UX = {res.PartX.Max() * 100:0.00}%)   Dominant Y mode: {Array.IndexOf(res.PartY, res.PartY.Max()) + 1} (UY = {res.PartY.Max() * 100:0.00}%)");
+            }
+            var f = new Form { Text = "Modal Analysis Details", Size = new Size(1000, 640), StartPosition = FormStartPosition.CenterParent };
+            var tb = new TextBox { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Both, WordWrap = false, Dock = DockStyle.Fill, Font = new Font("Consolas", 9f), Text = sb.ToString(), BackColor = Color.White };
+            f.Controls.Add(tb);
             f.Show(this);
+            tb.Select(0, 0);
         }
 
         private class DoubleBufferedPanel : Panel { public DoubleBufferedPanel() { DoubleBuffered = true; ResizeRedraw = true; } }
@@ -46,17 +85,18 @@ namespace FreeBodySolver.UI
             this.sensorList = sensors ?? new List<FreeBodySolver.Core.VibrationSensor>();
             this.walkPaths = walkPaths ?? new List<WalkSimForm.WalkPath>();
             res = result; this.nodes = nodes; this.lines = lines; this.supports = supports;
-            Text = "Modal Analiz Sonuçları";
-            Size = new Size(1100, 700);
+            Text = "Modal Analysis Results";
+            Size = new Size(1250, 700);
+            MinimumSize = new Size(1200, 500);
             StartPosition = FormStartPosition.CenterParent;
 
             var left = new Panel { Dock = DockStyle.Left, Width = 520 };
             grid.Dock = DockStyle.Fill; grid.ReadOnly = true; grid.AllowUserToAddRows = false; grid.RowHeadersVisible = false;
             grid.SelectionMode = DataGridViewSelectionMode.FullRowSelect; grid.MultiSelect = false;
             grid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
-            grid.Columns.Add("c0", "Mod");
-            grid.Columns.Add("c1", "Periyot T (s)");
-            grid.Columns.Add("c2", "Frekans f (Hz)");
+            grid.Columns.Add("c0", "Mode");
+            grid.Columns.Add("c1", "Period T (s)");
+            grid.Columns.Add("c2", "Frequency f (Hz)");
             grid.Columns.Add("c3", "ω (rad/s)");
             grid.Columns.Add("c4", "UX %");
             grid.Columns.Add("c5", "UY %");
@@ -69,17 +109,18 @@ namespace FreeBodySolver.UI
             left.Controls.Add(grid);
 
             var bar = new Panel { Dock = DockStyle.Top, Height = 36 };
-            btnAnim.Text = "Animasyon Başlat"; btnAnim.Location = new Point(6, 5); btnAnim.Size = new Size(120, 26);
+            btnAnim.Text = "Start Animation"; btnAnim.Location = new Point(6, 5); btnAnim.Size = new Size(120, 26);
             btnAnim.Click += (s, e) => ToggleAnim();
-            var lblS = new Label { Text = "Ölçek:", Location = new Point(138, 10), AutoSize = true };
+            var lblS = new Label { Text = "Scale:", Location = new Point(138, 10), AutoSize = true };
             numScale.Location = new Point(185, 7); numScale.Width = 60; numScale.Minimum = 1; numScale.Maximum = 1000; numScale.Value = 100; numScale.Increment = 10;
             numScale.ValueChanged += (s, e) => canvas.Invalidate();
-            chkUndeformed.Text = "Orijinal şekil"; chkUndeformed.Checked = true; chkUndeformed.Location = new Point(255, 8); chkUndeformed.AutoSize = true;
+            chkUndeformed.Text = "Original shape"; chkUndeformed.Checked = true; chkUndeformed.Location = new Point(255, 8); chkUndeformed.AutoSize = true;
             chkUndeformed.CheckedChanged += (s, e) => canvas.Invalidate();
-            var btnPart = new Button { Text = "Participation Ratios", Location = new Point(360, 5), Size = new Size(130, 26) };
-            btnPart.Click += (s, e) => ShowParticipation();
-            bar.Controls.AddRange(new Control[] { btnAnim, lblS, numScale, chkUndeformed, btnPart });
-            var btnWalk = new Button { Text = "Yürüyüş Simülasyonu", Location = new Point(500, 5), Size = new Size(140, 26) };
+            bar.Controls.AddRange(new Control[] { btnAnim, lblS, numScale, chkUndeformed });
+            var btnDet = new Button { Text = "Details", Location = new Point(360, 5), Size = new Size(90, 26) };
+            btnDet.Click += (s, e) => ShowDetails();
+            bar.Controls.Add(btnDet);
+            var btnWalk = new Button { Text = "Walking Simulation", Location = new Point(460, 5), Size = new Size(140, 26) };
             btnWalk.Click += (s, e) => new WalkSimForm(res, nodes, lines, supports, sensorList, walkPaths).Show(this);
             bar.Controls.Add(btnWalk);
 
@@ -104,14 +145,14 @@ namespace FreeBodySolver.UI
         private void ToggleAnim()
         {
             animating = !animating;
-            if (animating) { timer.Start(); btnAnim.Text = "Animasyonu Durdur"; }
-            else { timer.Stop(); phase = 0; btnAnim.Text = "Animasyon Başlat"; canvas.Invalidate(); }
+            if (animating) { timer.Start(); btnAnim.Text = "Stop Animation"; }
+            else { timer.Stop(); phase = 0; btnAnim.Text = "Start Animation"; canvas.Invalidate(); }
         }
 
         private void UpdateInfo()
         {
             if (res.ModeCount == 0) return;
-            lblInfo.Text = $"  Mod {mode + 1}:  T = {res.Period[mode]:0.0000} s   f = {res.Frequency[mode]:0.0000} Hz   ω = {res.Omega[mode]:0.000} rad/s   Toplam kütle = {res.TotalMass:0.###}";
+            lblInfo.Text = $"  Mode {mode + 1}:  T = {res.Period[mode]:0.0000} s   f = {res.Frequency[mode]:0.0000} Hz   ω = {res.Omega[mode]:0.000} rad/s   Free mass = {res.TotalMass:0.###}";
         }
 
         private void Canvas_Paint(object sender, PaintEventArgs e)
@@ -177,7 +218,7 @@ namespace FreeBodySolver.UI
                 var p = toPix(nodes[kv.Key].X, nodes[kv.Key].Y);
                 g.FillPolygon(Brushes.SteelBlue, new[] { new PointF(p.X, p.Y), new PointF(p.X - 8, p.Y + 14), new PointF(p.X + 8, p.Y + 14) });
             }
-            g.DrawString($"Mod {mode + 1}   T = {res.Period[mode]:0.0000} s   f = {res.Frequency[mode]:0.0000} Hz", Font, Brushes.Black, 8, 8);
+            g.DrawString($"Mode {mode + 1}   T = {res.Period[mode]:0.0000} s   f = {res.Frequency[mode]:0.0000} Hz", Font, Brushes.Black, 8, 8);
         }
     }
 }

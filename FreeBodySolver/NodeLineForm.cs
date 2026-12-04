@@ -818,7 +818,7 @@ namespace FreeBodySolver
 
         private void BtnModal_Click(object sender, EventArgs e)
         {
-            if (nodes.Count < 2 || lines.Count == 0) { MessageBox.Show("Modal analiz için en az 2 node ve 1 çizgi gereklidir.", "Uyarı", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
+            if (nodes.Count < 2 || lines.Count == 0) { MessageBox.Show("Modal analysis requires at least 2 nodes and 1 line.", "Warning", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
             if (supports.Count == 0) { MessageBox.Show("Sistem kararsız. Lütfen en az bir mesnet ekleyin.", "Uyarı", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
             try
             {
@@ -826,7 +826,7 @@ namespace FreeBodySolver
                 var res = ModalAnalyzer.Run(nodes, lines, supports, nodeLoads, effLoads, 12);
                 using (var frm = new FreeBodySolver.UI.ModalForm(res, nodes, lines, supports, vibSensors, walkPaths)) frm.ShowDialog(this);
             }
-            catch (Exception ex) { MessageBox.Show(ex.Message, "Modal Analiz Hatası", MessageBoxButtons.OK, MessageBoxIcon.Error); }
+            catch (Exception ex) { MessageBox.Show(ex.Message, "Modal Analysis Error", MessageBoxButtons.OK, MessageBoxIcon.Error); }
         }
 
         private async void BtnSolve_Click(object sender, EventArgs e)

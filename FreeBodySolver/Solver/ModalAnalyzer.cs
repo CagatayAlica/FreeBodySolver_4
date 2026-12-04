@@ -19,6 +19,9 @@ namespace FreeBodySolver.Solver
         public double[] ShapeScale;
         public double[] PartX, PartY, SumX, SumY;
         public double TotalMass;
+        public double TotalMassY;
+        public double[] GammaX, GammaY;
+        public int DofTotal, DofMass, DofStatic, DofFixed;
         public List<int> ReactDofs;
         public double[][] ReactShape;
         public int ModeCount { get { return Omega == null ? 0 : Omega.Length; } }
@@ -43,8 +46,6 @@ namespace FreeBodySolver.Solver
             var props = new Dictionary<string, (double A, double Iyy, double Izz)>();
             var gen = new SectionGenerator();
             var selfArea = new Dictionary<string, double>();
-            bool hasExtraMass = lineLoads.Values.Any(l => l.Any(e => e.Group != "Self" && e.AddToMass && e.Value > 0))
-                || nodeLoads.Values.Any(l => l.Any(e => e.AddToMass && e.Value > 0));
             foreach (var prof in profiles)
             {
                 if (prof.ShapeType == "Lipped C Shape") gen.GenerateLippedC(prof.A, prof.B, prof.C, prof.t, prof.R, 2, 4, 4, 3);
@@ -106,7 +107,6 @@ namespace FreeBodySolver.Solver
 					foreach (var ld in lds)
 					{
 						if (!(ld.Group == "Self" || ld.AddToMass) || ld.Value <= 0) continue;
-						if (ld.Group == "Self" && hasExtraMass) continue;
 						double mh = ld.Value / g * L / 2.0;
 						double wx, wy;
 						wx = 1; wy = 1;
@@ -116,7 +116,7 @@ namespace FreeBodySolver.Solver
 					}
 				}
 
-				bool hasSelf = hasExtraMass || (lineLoads.TryGetValue(ln.Id, out var chkLds) && chkLds.Any(q => q.Group == "Self" && q.Value > 0));
+				bool hasSelf = lineLoads.TryGetValue(ln.Id, out var chkLds) && chkLds.Any(q => q.Group == "Self" && q.Value > 0);
 				if (!hasSelf && !string.IsNullOrEmpty(ln.SectionName) && selfArea.TryGetValue(ln.SectionName, out var aMm2) && aMm2 > 0)
 				{
 					var pf = profiles.FirstOrDefault(p => p.Name == ln.SectionName);
@@ -169,8 +169,8 @@ namespace FreeBodySolver.Solver
 			}
 			int na = massDofs.Count, nb = statDofs.Count;
 			double totalX = 0, totalY = 0;
-			for (int i = 0; i < nDof; i += 3) { totalX += M[i, i]; totalY += M[i + 1, i + 1]; }
-			if (na == 0) throw new InvalidOperationException("Kütle bulunamadı. Kesit atanmış çizgiler veya 'Add To Mass' işaretli yük gereklidir.");
+			for (int i = 0; i < nDof; i += 3) { if (!fixedDof[i]) totalX += M[i, i]; if (!fixedDof[i + 1]) totalY += M[i + 1, i + 1]; }
+			if (na == 0) throw new InvalidOperationException("No mass found. Lines with assigned sections or loads marked 'Add To Mass' are required.");
 
 			double[,] Kred = new double[na, na];
 			for (int i = 0; i < na; i++) for (int j = 0; j < na; j++) Kred[i, j] = K[massDofs[i], massDofs[j]];
@@ -201,7 +201,7 @@ namespace FreeBodySolver.Solver
 			Jacobi(A, na, out double[] w2, out double[,] V);
 			var order = Enumerable.Range(0, na).Where(i => w2[i] > 1e-6).OrderBy(i => w2[i]).Take(maxModes).ToList();
 			int nm = order.Count;
-			if (nm == 0) throw new InvalidOperationException("Geçerli bir mod bulunamadı (sistem hareketli olabilir).");
+			if (nm == 0) throw new InvalidOperationException("No valid mode found (the system may be a mechanism).");
 
 			var res = new ModalResult
 			{
@@ -211,6 +211,8 @@ namespace FreeBodySolver.Solver
 				PartX = new double[nm], PartY = new double[nm], SumX = new double[nm], SumY = new double[nm]
 			};
 			double cx = 0, cy = 0;
+			res.TotalMassY = totalY; res.GammaX = new double[nm]; res.GammaY = new double[nm];
+			res.DofTotal = nDof; res.DofMass = na; res.DofStatic = nb; res.DofFixed = fixedDof.Count(b => b);
 			res.ReactDofs = Enumerable.Range(0, nDof).Where(i => fixedDof[i] && i % 3 != 2).ToList();
 			res.ReactShape = new double[nm][];
 			for (int m = 0; m < nm; m++)
@@ -226,6 +228,7 @@ namespace FreeBodySolver.Solver
 				}
 				double w = Math.Sqrt(w2[col]);
 				res.Omega[m] = w; res.Period[m] = 2 * Math.PI / w; res.Frequency[m] = w / (2 * Math.PI);
+				res.GammaX[m] = gx; res.GammaY[m] = gy;
 				res.PartX[m] = totalX > 0 ? gx * gx / totalX : 0; res.PartY[m] = totalY > 0 ? gy * gy / totalY : 0;
 				cx += res.PartX[m]; cy += res.PartY[m]; res.SumX[m] = cx; res.SumY[m] = cy;
 
@@ -266,7 +269,7 @@ namespace FreeBodySolver.Solver
 			{
 				int piv = p; double mxv = Math.Abs(a[p, p]);
 				for (int r = p + 1; r < n; r++) if (Math.Abs(a[r, p]) > mxv) { mxv = Math.Abs(a[r, p]); piv = r; }
-				if (mxv < 1e-12) throw new InvalidOperationException("Sistem kararsız (mekanizma). Mesnet ve birleşimleri kontrol edin.");
+				if (mxv < 1e-12) throw new InvalidOperationException("System is unstable (mechanism). Check supports and connections.");
 				if (piv != p)
 				{
 					for (int c = 0; c < n; c++) { double t = a[p, c]; a[p, c] = a[piv, c]; a[piv, c] = t; }
@@ -302,7 +305,7 @@ namespace FreeBodySolver.Solver
                     for (int k = 0; k < j; k++) sum -= L[i, k] * L[j, k];
                     if (i == j)
                     {
-                        if (sum <= 1e-14) throw new InvalidOperationException("Kütle matrisi pozitif tanımlı değil. Bazı serbestlik derecelerinde kütle yok.");
+                        if (sum <= 1e-14) throw new InvalidOperationException("Mass matrix is not positive definite. Some degrees of freedom have no mass.");
                         L[i, i] = Math.Sqrt(sum);
                     }
                     else L[i, j] = sum / L[j, j];

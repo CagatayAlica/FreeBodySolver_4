@@ -66,8 +66,8 @@ namespace FreeBodySolver.UI
             cmbCombo.SelectedItem = currentCombo;
             cmbCombo.SelectedIndexChanged += (s, e) => { currentCombo = cmbCombo.SelectedItem.ToString(); this.Text = $"İç Kuvvet Analizi - {currentCombo}"; RefreshDataAndTable(); };
 
-            Label lblForce = new Label { Text = "Diyagram Tipi:", Location = new Point(350, 15), AutoSize = true, Font = new Font(this.Font, FontStyle.Bold) };
-            cmbForceType = new ComboBox { Location = new Point(470, 12), Width = 250, DropDownStyle = ComboBoxStyle.DropDownList };
+            Label lblForce = new Label { Text = "Diyagram Tipi:", Location = new Point(400, 15), AutoSize = true, Font = new Font(this.Font, FontStyle.Bold) };
+            cmbForceType = new ComboBox { Location = new Point(520, 12), Width = 250, DropDownStyle = ComboBoxStyle.DropDownList };
             cmbForceType.Items.Add("Eksenel Kuvvet (N)");
             cmbForceType.Items.Add("Kesme Kuvveti (Vz) - Kuvvetli Eksen");
             cmbForceType.Items.Add("Kesme Kuvveti (Vy) - Zayıf Eksen");
@@ -94,7 +94,18 @@ namespace FreeBodySolver.UI
             chkShowLineIds.CheckedChanged += (s, e) => { SavePreferences(); canvas.Invalidate(); };
             chkShowMinMax.CheckedChanged += (s, e) => { SavePreferences(); canvas.Invalidate(); };
 
-            pnlTop.Controls.AddRange(new Control[] { lblCombo, cmbCombo, lblForce, cmbForceType, lblScale, numScale, chkShowNodeIds, chkShowLineIds, chkShowMinMax });
+            Func<ComboBox, int, Button> mkArrow = (cb, x) => new Button { Location = new Point(x, cb.Location.Y - 1), Size = new Size(24, 24), Font = new Font(this.Font.FontFamily, 8f), Tag = cb };
+            Button btnComboPrev = mkArrow(cmbCombo, 334); btnComboPrev.Text = "◄";
+            Button btnComboNext = mkArrow(cmbCombo, 360); btnComboNext.Text = "►";
+            Button btnForcePrev = mkArrow(cmbForceType, 774); btnForcePrev.Text = "◄";
+            Button btnForceNext = mkArrow(cmbForceType, 800); btnForceNext.Text = "►";
+            Action<ComboBox, int> step = (cb, d) => { int n = cb.Items.Count; if (n == 0) return; int i = cb.SelectedIndex + d; if (i < 0) i = n - 1; else if (i >= n) i = 0; cb.SelectedIndex = i; };
+            btnComboPrev.Click += (s, e) => step(cmbCombo, -1);
+            btnComboNext.Click += (s, e) => step(cmbCombo, 1);
+            btnForcePrev.Click += (s, e) => step(cmbForceType, -1);
+            btnForceNext.Click += (s, e) => step(cmbForceType, 1);
+
+            pnlTop.Controls.AddRange(new Control[] { lblCombo, cmbCombo, btnComboPrev, btnComboNext, lblForce, cmbForceType, btnForcePrev, btnForceNext, lblScale, numScale, chkShowNodeIds, chkShowLineIds, chkShowMinMax });
 
             // --- 2. BÖLME (SPLIT CONTAINER) ---
             SplitContainer split = new SplitContainer
