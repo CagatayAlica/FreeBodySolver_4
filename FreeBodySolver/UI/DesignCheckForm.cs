@@ -30,6 +30,7 @@ namespace FreeBodySolver.UI
         private Dictionary<int, PointF> nodes;
         private List<Line> lines;
         private Dictionary<string, SectionProfile> profileProps;
+        public List<SectionProfile> AlternativeProfiles { get; set; }
         private readonly List<string> noFsaSections = new List<string>();
         private Dictionary<string, (double[] U, double[] R)> results;
         private Dictionary<int, List<LoadEntry>> lineLoads;
@@ -87,6 +88,127 @@ namespace FreeBodySolver.UI
         }
 
         private void ApplyDeflectionChecks()
+        {
+            if (deflectionGroups == null || allLineDCRs.Count == 0 || AnalysisResultCache.Current == null) return;
+            string sig = ComputeDeflSignature();
+            var s = lastDeflSnapshot;
+            if (s == null || s.Sig != sig) s = LoadDeflFile(sig);
+            if (s != null && RestoreDefl(s)) { lastDeflSnapshot = s; System.Diagnostics.Debug.WriteLine("ApplyDeflectionChecks: cache hit"); return; }
+            ApplyDeflectionChecksCore();
+            lastDeflSnapshot = TakeDefl(sig);
+            SaveDeflFile(lastDeflSnapshot);
+        }
+
+        private string baseSignature;
+
+        private class DeflItem { public int Gi, LineId; public double Defl, Allow, Span, X; public PointF[] Pts; }
+        private class DeflSnapshot { public string Sig; public Dictionary<int, double[]> Dcr; public Dictionary<int, string[]> Info; public List<DeflItem> Items; }
+        private static DeflSnapshot lastDeflSnapshot;
+
+        private string ComputeDeflSignature()
+        {
+            using (var ms = new System.IO.MemoryStream())
+            using (var w = new System.IO.BinaryWriter(ms))
+            {
+                w.Write(baseSignature ?? ""); w.Write(FemSolver.IsImperial); w.Write(AnalysisResultCache.Current.Segments);
+                foreach (var kv in nodes.OrderBy(k => k.Key)) { w.Write(kv.Key); w.Write(kv.Value.X); w.Write(kv.Value.Y); }
+                foreach (var kv in nodeMap.OrderBy(k => k.Key)) { w.Write(kv.Key); w.Write(kv.Value); }
+                foreach (var g in deflectionGroups)
+                {
+                    if (g == null) { w.Write("<null>"); continue; }
+                    WriteObj(w, g);
+                    w.Write(g.DimOffset.HasValue); if (g.DimOffset.HasValue) w.Write(g.DimOffset.Value);
+                    foreach (var n in g.InternalNodes ?? new List<int>()) w.Write(n);
+                    (double[] U, double[] R) ur;
+                    if (!string.IsNullOrEmpty(g.ServiceCombo) && results.TryGetValue(g.ServiceCombo, out ur)) WriteArr(w, ur.U); else w.Write(-2);
+                    foreach (var ln in lines)
+                    {
+                        Dictionary<string, LineAnalysisData> cd; LineAnalysisData ld;
+                        if (!string.IsNullOrEmpty(g.ServiceCombo) && AnalysisResultCache.Current.LineResults.TryGetValue(ln.Id, out cd) && cd.TryGetValue(g.ServiceCombo, out ld)) { WriteArr(w, ld.D); WriteArr(w, ld.X); } else w.Write(-3);
+                    }
+                }
+                foreach (var kv in lineLoads.OrderBy(k => k.Key)) { w.Write(kv.Key); foreach (var le in kv.Value) WriteObj(w, le); }
+                if (AnalysisResultCache.Current.Supports != null)
+                    foreach (var kv in AnalysisResultCache.Current.Supports.OrderBy(k => k.Key)) { w.Write(kv.Key); WriteObj(w, kv.Value); }
+                w.Flush(); ms.Position = 0;
+                using (var sha = System.Security.Cryptography.SHA256.Create())
+                    return Convert.ToBase64String(sha.ComputeHash(ms));
+            }
+        }
+
+        private DeflSnapshot TakeDefl(string sig)
+        {
+            var s = new DeflSnapshot { Sig = sig, Dcr = new Dictionary<int, double[]>(), Info = new Dictionary<int, string[]>(), Items = new List<DeflItem>() };
+            foreach (var kv in allLineServDcr) s.Dcr[kv.Key] = (double[])kv.Value.Clone();
+            foreach (var kv in allLineServInfo) s.Info[kv.Key] = (string[])kv.Value.Clone();
+            foreach (var d in deflResults)
+                s.Items.Add(new DeflItem { Gi = deflectionGroups.IndexOf(d.G), LineId = d.LineId, Defl = d.Defl, Allow = d.Allow, Span = d.Span, X = d.X, Pts = d.Pts.ToArray() });
+            return s;
+        }
+
+        private bool RestoreDefl(DeflSnapshot s)
+        {
+            foreach (var it in s.Items) if (it.Gi < 0 || it.Gi >= deflectionGroups.Count) return false;
+            allLineServDcr.Clear(); allLineServInfo.Clear(); deflResults.Clear();
+            foreach (var kv in s.Dcr) allLineServDcr[kv.Key] = (double[])kv.Value.Clone();
+            foreach (var kv in s.Info) allLineServInfo[kv.Key] = (string[])kv.Value.Clone();
+            foreach (var it in s.Items)
+                deflResults.Add(new DeflResult { G = deflectionGroups[it.Gi], LineId = it.LineId, Defl = it.Defl, Allow = it.Allow, Span = it.Span, X = it.X, Pts = new List<PointF>(it.Pts) });
+            return true;
+        }
+
+        private static string DeflPath { get { return string.IsNullOrEmpty(CacheFilePath) ? null : CacheFilePath + ".defl"; } }
+
+        private static void SaveDeflFile(DeflSnapshot s)
+        {
+            var path = DeflPath; if (path == null) return;
+            try
+            {
+                using (var w = new System.IO.BinaryWriter(File.Create(path)))
+                {
+                    w.Write(SnapMagic); w.Write(SnapVersion); w.Write(s.Sig);
+                    w.Write(s.Dcr.Count);
+                    foreach (var kv in s.Dcr) { w.Write(kv.Key); w.Write(kv.Value.Length); foreach (var v in kv.Value) w.Write(v); }
+                    WriteS(w, s.Info);
+                    w.Write(s.Items.Count);
+                    foreach (var it in s.Items)
+                    {
+                        w.Write(it.Gi); w.Write(it.LineId); w.Write(it.Defl); w.Write(it.Allow); w.Write(it.Span); w.Write(it.X);
+                        w.Write(it.Pts.Length); foreach (var p in it.Pts) { w.Write(p.X); w.Write(p.Y); }
+                    }
+                }
+            }
+            catch { }
+        }
+
+        private static DeflSnapshot LoadDeflFile(string sig)
+        {
+            var path = DeflPath;
+            try
+            {
+                if (path == null || !File.Exists(path)) return null;
+                using (var r = new System.IO.BinaryReader(File.OpenRead(path)))
+                {
+                    if (r.ReadInt32() != SnapMagic || r.ReadInt32() != SnapVersion || r.ReadString() != sig) return null;
+                    var s = new DeflSnapshot { Sig = sig, Dcr = new Dictionary<int, double[]>(), Items = new List<DeflItem>() };
+                    int n = r.ReadInt32();
+                    for (int i = 0; i < n; i++) { int id = r.ReadInt32(); var a = new double[r.ReadInt32()]; for (int j = 0; j < a.Length; j++) a[j] = r.ReadDouble(); s.Dcr[id] = a; }
+                    s.Info = ReadS(r);
+                    n = r.ReadInt32();
+                    for (int i = 0; i < n; i++)
+                    {
+                        var it = new DeflItem { Gi = r.ReadInt32(), LineId = r.ReadInt32(), Defl = r.ReadDouble(), Allow = r.ReadDouble(), Span = r.ReadDouble(), X = r.ReadDouble() };
+                        it.Pts = new PointF[r.ReadInt32()];
+                        for (int j = 0; j < it.Pts.Length; j++) it.Pts[j] = new PointF(r.ReadSingle(), r.ReadSingle());
+                        s.Items.Add(it);
+                    }
+                    return s;
+                }
+            }
+            catch { return null; }
+        }
+
+        private void ApplyDeflectionChecksCore()
         {
             if (deflectionGroups == null || allLineDCRs.Count == 0 || AnalysisResultCache.Current == null) return;
             allLineServDcr.Clear(); allLineServInfo.Clear(); deflResults.Clear();
@@ -154,7 +276,7 @@ namespace FreeBodySolver.UI
             var cache = AnalysisResultCache.Current;
             if (cache == null)
             {
-                MessageBox.Show("Lütfen önce 'Analiz Yap (Solve)' butonuna basarak iç kuvvetleri hesaplatın.", "Analiz Eksik", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show("Lütfen önce 'Analiz Yap (Static)' butonuna basarak iç kuvvetleri hesaplatın.", "Analiz Eksik", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 this.Load += (s, e) => this.Close(); return;
             }
 
@@ -163,7 +285,7 @@ namespace FreeBodySolver.UI
                 MessageBox.Show("Aşağıdaki kesitler için FSA analizi yapılmamış. Direct Strength Method kapasiteleri hesaplanamadı:\n\n" + string.Join("\n", noFsaSections) + "\n\nLütfen SectionCreator içinde FSA analizi yapıp kesiti Section Database'e kaydedin.", "FSA Analizi Eksik", MessageBoxButtons.OK, MessageBoxIcon.Warning);
 
             this.Text = $"AISI S100-16 Tasarım Kontrolü | Model: {cache.ModelName} | Analiz Tarihi: {cache.AnalysisTime:dd.MM.yyyy HH:mm}";
-            this.Size = new Size(1150, 750); this.StartPosition = FormStartPosition.CenterParent;
+            this.Size = new Size(1220, 750); this.StartPosition = FormStartPosition.CenterParent;
 
             Panel pnlTop = new Panel { Dock = DockStyle.Top, Height = 45 };
             Label lblSelect = new Label { Text = "İncelenecek Çizgi:", Location = new Point(10, 15), AutoSize = true, Font = new System.Drawing.Font(this.Font, FontStyle.Bold) };
@@ -179,8 +301,11 @@ namespace FreeBodySolver.UI
             Button btnSegDetail = new Button { Text = "Segment Detail", Location = new Point(630, 10), Width = 120, Height = 28, BackColor = Color.SteelBlue, ForeColor = Color.White, Font = new System.Drawing.Font(this.Font, FontStyle.Bold) };
             btnSegDetail.Click += (s, e) => ShowSegmentDetail();
             pnlTop.Controls.Add(btnSegDetail);
+            Button btnAlt = new Button { Text = "Kesit Alternatifleri", Location = new Point(1030, 10), Width = 150, Height = 28, BackColor = Color.SeaGreen, ForeColor = Color.White, Font = new System.Drawing.Font(this.Font, FontStyle.Bold) };
+            btnAlt.Click += (s, e) => ShowSectionAlternatives();
+            pnlTop.Controls.Add(btnAlt);
 
-            // Cizgi ve node numaralarını gösterme seçenekleri
+            // Cizgi
             chkShowNodeIds = new CheckBox { Text = "Node No Göster", Location = new Point(770, 15), AutoSize = true, Checked = true, Font = new System.Drawing.Font(this.Font, FontStyle.Bold) };
             chkShowNodeIds.CheckedChanged += (s, e) => diagramCanvas.Invalidate();
 
@@ -235,6 +360,20 @@ namespace FreeBodySolver.UI
             var materials = MaterialDatabase.LoadMaterials();
             double phi_c = 0.85, phi_b = 0.90, phi_t = 0.90, phi_v = 0.95;
             var noFsaSections = this.noFsaSections; noFsaSections.Clear();
+            string signature = ComputeInputSignature(cache, materials);
+            baseSignature = signature;
+            var snap = lastSnapshot;
+            if (snap == null || snap.Signature != signature) snap = LoadSnapshotFile(signature);
+            if (snap != null)
+            {
+                lastSnapshot = snap;
+                RestoreSnapshot(snap);
+                System.Diagnostics.Debug.WriteLine("CalculateAllLines: cache hit");
+                return;
+            }
+            var capCache = new Dictionary<object, DesignCaps>();
+            var jobs = new List<Action>();
+            var swTotal = System.Diagnostics.Stopwatch.StartNew();
 
             foreach (var ln in lines)
             {
@@ -256,81 +395,15 @@ namespace FreeBodySolver.UI
                 allLineCompParts[ln.Id] = compParts;
 
                 if (string.IsNullOrEmpty(ln.SectionName) || !profileProps.ContainsKey(ln.SectionName)) { SetSkipReason("Kesit atanmamış / bulunamadı"); continue; }
-                var material = materials.FirstOrDefault(m => m.Name == ln.MaterialName); if (material == null) { SetSkipReason("Malzeme atanmamış / bulunamadı"); continue; }
+                var profile = profileProps[ln.SectionName];
+                var material = profile.ResolveMaterial(materials, ln.MaterialName); if (material == null) { SetSkipReason("Malzeme atanmamış / bulunamadı"); continue; }
 
                 void SetSkipReason(string reason) { for (int k = 0; k < govCombos.Length; k++) { govCombos[k] = reason; formulas[k] = reason; } }
 
-                var profile = profileProps[ln.SectionName];
                 if (!profile.HasFsa) { if (!noFsaSections.Contains(profile.Name)) noFsaSections.Add(profile.Name); SetSkipReason("FSA analizi yapılmamış"); continue; }
-                SectionGenerator generator = new SectionGenerator();
-                if (profile.ShapeType == "Lipped C Shape") generator.GenerateLippedC(profile.A, profile.B, profile.C, profile.t, profile.R, 2, 4, 4, 3);
-                else generator.GenerateUShape(profile.A, profile.B, profile.t, profile.R, 4, 4, 3);
-
-                double genArea = generator.Area; double genIyy = generator.Iyy; double genIzz = generator.Izz;
-                if (profile.IsDoubleProfile) { genArea *= 2; genIyy *= 2; genIzz *= 2; }
-                if (profile.GrossArea > 0) { genArea = profile.GrossArea; genIyy = profile.GrossIx; genIzz = profile.GrossIy; }
-
-                double len_conv = FemSolver.IsImperial ? 0.00328084 : 0.001;
-                double area_conv = FemSolver.IsImperial ? 1.07639e-5 : 1e-6;
-                double inertia_conv = FemSolver.IsImperial ? 1.15822e-10 : 1e-12;
-                double fy_conv = FemSolver.IsImperial ? 0.145038 : 1000.0;
-
-                double m_Area = genArea * area_conv; if (m_Area <= 0) m_Area = 0.001;
-                double m_Iyy = genIyy * inertia_conv; double m_Izz = genIzz * inertia_conv;
-                double m_J = m_Iyy * 0.01; double m_Cw = 0.0;
-                double m_ro = Math.Sqrt((m_Iyy + m_Izz) / m_Area);
-                double m_xo = 0.0, m_yo = 0.0;
-                if (profile.GrossArea > 0)
-                {
-                    m_J = profile.GrossJ * inertia_conv; m_Cw = profile.GrossCw * Math.Pow(len_conv, 6);
-                    m_xo = profile.GrossXo * len_conv; m_yo = profile.GrossYo * len_conv;
-                    if (profile.GrossRo > 0) m_ro = profile.GrossRo * len_conv;
-                }
-                double m_Sf_y = m_Iyy / ((profile.A * len_conv) / 2.0);
-                double m_Sf_z = m_Izz / ((profile.B * len_conv) / 2.0);
-                if (profile.GrossSx > 0) m_Sf_y = profile.GrossSx * Math.Pow(len_conv, 3);
-                if (profile.GrossSy > 0) m_Sf_z = profile.GrossSy * Math.Pow(len_conv, 3);
-                double m_Fy = material.Fy * fy_conv;
-
-                var p1 = nodes[ln.A]; var p2 = nodes[ln.B];
-                double L_total = Math.Sqrt(Math.Pow(p2.X - p1.X, 2) + Math.Pow(p2.Y - p1.Y, 2));
-                double Ly = (ln.Ly == -1) ? L_total : ln.Ly; double Lz = (ln.Lz == -1) ? L_total : ln.Lz;
-                double Lt = (ln.Lt == -1) ? L_total : ln.Lt; double LtB = (ln.LtBot == -1) ? L_total : ln.LtBot;
-                double E = FemSolver.E; double G = E / (2 * (1 + 0.3));
-                if (profile.MaterialE > 0) { E = profile.MaterialE * fy_conv; G = (profile.MaterialG > 0 ? profile.MaterialG : profile.MaterialE / 2.6) * fy_conv; }
-
-                double Pne = Math.Min(AisiDsmDesign.CalculateCompressionGlobal(m_Area, m_Iyy, m_Izz, m_J, m_Cw, m_yo, m_xo, m_ro, Ly, Lz, Lt, ln.Ky, ln.Kz, ln.Kt, E, G, m_Fy), AisiDsmDesign.CalculateCompressionGlobal(m_Area, m_Iyy, m_Izz, m_J, m_Cw, m_yo, m_xo, m_ro, Ly, Lz, LtB, ln.Ky, ln.Kz, ln.KtBot, E, G, m_Fy));
-                double Pnl = AisiDsmDesign.CalculateCompressionLocal(Pne, profile.P_crl, m_Area, m_Fy);
-                double Pnd = AisiDsmDesign.CalculateCompressionDistortional(profile.P_crd, m_Area, m_Fy);
-                double Pn = Math.Min(Pne, Math.Min(Pnl, Pnd));
-
-                double Tn = AisiDsmDesign.CalculateTension(m_Area, m_Fy);
-
-                double Mne_y = AisiDsmDesign.CalculateBendingGlobal(m_Area, m_Izz, m_J, m_Cw, m_ro, m_Sf_y, Lz, Lt, ln.Kz, ln.Kt, E, G, m_Fy);
-                double Mnl_y = AisiDsmDesign.CalculateBendingLocal(Mne_y, profile.M_Flange_crl, m_Sf_y, m_Fy);
-                double Mnd_y = AisiDsmDesign.CalculateBendingDistortional(profile.M_Flange_crd, m_Sf_y, m_Fy);
-                double Mn_y = Math.Min(Mne_y, Math.Min(Mnl_y, Mnd_y));
-                double Mne_yB = AisiDsmDesign.CalculateBendingGlobal(m_Area, m_Izz, m_J, m_Cw, m_ro, m_Sf_y, Lz, LtB, ln.Kz, ln.KtBot, E, G, m_Fy);
-                double Mn_yB = Math.Min(Mne_yB, Math.Min(AisiDsmDesign.CalculateBendingLocal(Mne_yB, profile.M_Flange_crl, m_Sf_y, m_Fy), Mnd_y));
-                double Mn_yTop = Mn_y;
-
-                double Mne_z = m_Sf_z * m_Fy;
-                double Mn_z90 = Math.Min(Mne_z, Math.Min(AisiDsmDesign.CalculateBendingLocal(Mne_z, profile.M90_crl, m_Sf_z, m_Fy), AisiDsmDesign.CalculateBendingDistortional(profile.M90_crd, m_Sf_z, m_Fy)));
-                double Mn_z270 = Math.Min(Mne_z, Math.Min(AisiDsmDesign.CalculateBendingLocal(Mne_z, profile.M270_crl, m_Sf_z, m_Fy), AisiDsmDesign.CalculateBendingDistortional(profile.M270_crd, m_Sf_z, m_Fy)));
-                double Mnl_z = AisiDsmDesign.CalculateBendingLocal(Mne_z, profile.M_Web_crl, m_Sf_z, m_Fy);
-                double Mnd_z = AisiDsmDesign.CalculateBendingDistortional(profile.M_Web_crd, m_Sf_z, m_Fy);
-                double Mn_z = Math.Min(Mne_z, Math.Min(Mnl_z, Mnd_z));
-                if (profile.HasFsa) Mn_z = Math.Min(Mn_z90, Mn_z270);
-
-                double h_web = profile.A * len_conv - 2 * profile.R * len_conv - 2 * profile.t * len_conv;
-                if (h_web <= 0) h_web = profile.A * len_conv;
-                double Vnz = AisiDsmDesign.CalculateShear(h_web, profile.t * len_conv, E, m_Fy);
-
-                double h_flange = profile.B * len_conv - profile.R * len_conv - profile.t * len_conv;
-                if (h_flange <= 0) h_flange = profile.B * len_conv;
-                double Vny = AisiDsmDesign.CalculateShear(h_flange, profile.t * len_conv, E, m_Fy) * (profile.ShapeType == "Lipped C Shape" ? 2 : 1);
-
-                if (profile.IsDoubleProfile) { Vnz *= 2; Vny *= 2; }
+                object capKey = ValueTuple.Create(profile, material, nodes[ln.A], nodes[ln.B], ValueTuple.Create(ln.Ly, ln.Lz, ln.Lt, ln.LtBot, ln.Ky, ln.Kz, ln.Kt, ln.KtBot));
+                DesignCaps caps; if (!capCache.TryGetValue(capKey, out caps)) { caps = ComputeCaps(ln, profile, material); capCache[capKey] = caps; }
+                double Pn = caps.Pn, Tn = caps.Tn, Mn_z = caps.Mn_z, Mn_yTop = caps.Mn_yTop, Mn_yB = caps.Mn_yB, Mn_z90 = caps.Mn_z90, Mn_z270 = caps.Mn_z270, Vnz = caps.Vnz, Vny = caps.Vny;
 
                 if (!cache.LineResults.ContainsKey(ln.Id)) { SetSkipReason("Analiz sonucu yok"); continue; }
                 var lineDataCache = cache.LineResults[ln.Id];
@@ -338,6 +411,9 @@ namespace FreeBodySolver.UI
 
                 double theta = ln.Orientation * Math.PI / 180.0;
 
+                double cosT = Math.Cos(theta), sinT = Math.Sin(theta);
+                jobs.Add(() =>
+                {
                 for (int i = 0; i <= segs; i++)
                 {
                     double maxDCR = -1.0; string govCombo = "No Load"; string govFormula = "-"; string govCompPart = "-";
@@ -355,14 +431,14 @@ namespace FreeBodySolver.UI
                         double vy_total_frame = data.Vy != null ? data.Vy[i] : 0.0;
 
                         // Çerçeve (Frame) momentlerini Kesit (Section) eksenlerine döndürme matrisi
-                        double my_req = Math.Abs(m_total_frame * Math.Cos(theta) - mz_total_frame * Math.Sin(theta));
-                        double mz_req = Math.Abs(m_total_frame * Math.Sin(theta) + mz_total_frame * Math.Cos(theta));
-                        double vz_req = Math.Abs(v_total_frame * Math.Cos(theta) - vy_total_frame * Math.Sin(theta));
-                        double vy_req = Math.Abs(v_total_frame * Math.Sin(theta) + vy_total_frame * Math.Cos(theta));
+                        double my_req = Math.Abs(m_total_frame * cosT - mz_total_frame * sinT);
+                        double mz_req = Math.Abs(m_total_frame * sinT + mz_total_frame * cosT);
+                        double vz_req = Math.Abs(v_total_frame * cosT - vy_total_frame * sinT);
+                        double vy_req = Math.Abs(v_total_frame * sinT + vy_total_frame * cosT);
 
                         // Bası Bölgesi Tespiti (İşaretli Değerler ile)
-                        double my_signed = m_total_frame * Math.Cos(theta) - mz_total_frame * Math.Sin(theta);
-                        double mz_signed = m_total_frame * Math.Sin(theta) + mz_total_frame * Math.Cos(theta);
+                        double my_signed = m_total_frame * cosT - mz_total_frame * sinT;
+                        double mz_signed = m_total_frame * sinT + mz_total_frame * cosT;
                         string currentCompPart = "-";
 
                         if (Math.Abs(my_signed) > 1e-4 || Math.Abs(mz_signed) > 1e-4)
@@ -424,15 +500,373 @@ namespace FreeBodySolver.UI
                     formulas[i] = govFormula;
                     compParts[i] = govCompPart;
                 }
-
-                // Döngü bitiminde sözlüğe kaydedin:
-                allLineDCRs[ln.Id] = maxDCRs;
-                allLineCombos[ln.Id] = govCombos;
-                allLineDemands[ln.Id] = demands;
-                allLineCapacities[ln.Id] = capacities;
-                allLineFormulas[ln.Id] = formulas;
-                allLineCompParts[ln.Id] = compParts;
+                });
             }
+            System.Threading.Tasks.Parallel.For(0, jobs.Count, k => jobs[k]());
+            lastSnapshot = TakeSnapshot(signature);
+            SaveSnapshotFile(lastSnapshot);
+            System.Diagnostics.Debug.WriteLine("CalculateAllLines: " + swTotal.ElapsedMilliseconds + " ms");
+        }
+
+        public static string CacheFilePath { get; set; }
+        private const int SnapMagic = 0x46424443, SnapVersion = 1;
+
+        public void RunPdfExport() { ExportToPdf(); }
+
+        private static void WriteS(System.IO.BinaryWriter w, Dictionary<int, string[]> d)
+        {
+            w.Write(d.Count);
+            foreach (var kv in d) { w.Write(kv.Key); w.Write(kv.Value.Length); foreach (var s in kv.Value) { w.Write(s != null); if (s != null) w.Write(s); } }
+        }
+
+        private static Dictionary<int, string[]> ReadS(System.IO.BinaryReader r)
+        {
+            int n = r.ReadInt32(); var d = new Dictionary<int, string[]>(n);
+            for (int i = 0; i < n; i++)
+            {
+                int id = r.ReadInt32(); var a = new string[r.ReadInt32()];
+                for (int j = 0; j < a.Length; j++) a[j] = r.ReadBoolean() ? r.ReadString() : null;
+                d[id] = a;
+            }
+            return d;
+        }
+
+        private static void SaveSnapshotFile(ResultSnapshot s)
+        {
+            var path = CacheFilePath; if (string.IsNullOrEmpty(path)) return;
+            try
+            {
+                using (var w = new System.IO.BinaryWriter(File.Create(path)))
+                {
+                    w.Write(SnapMagic); w.Write(SnapVersion); w.Write(s.Signature);
+                    w.Write(s.Dcrs.Count);
+                    foreach (var kv in s.Dcrs) { w.Write(kv.Key); w.Write(kv.Value.Length); foreach (var v in kv.Value) w.Write(v); }
+                    WriteS(w, s.Combos); WriteS(w, s.Demands); WriteS(w, s.Capacities); WriteS(w, s.Formulas); WriteS(w, s.CompParts);
+                    w.Write(s.NoFsa.Count); foreach (var n in s.NoFsa) w.Write(n);
+                }
+            }
+            catch { }
+        }
+
+        private static ResultSnapshot LoadSnapshotFile(string signature)
+        {
+            var path = CacheFilePath;
+            try
+            {
+                if (string.IsNullOrEmpty(path) || !File.Exists(path)) return null;
+                using (var r = new System.IO.BinaryReader(File.OpenRead(path)))
+                {
+                    if (r.ReadInt32() != SnapMagic || r.ReadInt32() != SnapVersion || r.ReadString() != signature) return null;
+                    var s = new ResultSnapshot { Signature = signature, Dcrs = new Dictionary<int, double[]>(), NoFsa = new List<string>() };
+                    int n = r.ReadInt32();
+                    for (int i = 0; i < n; i++) { int id = r.ReadInt32(); var a = new double[r.ReadInt32()]; for (int j = 0; j < a.Length; j++) a[j] = r.ReadDouble(); s.Dcrs[id] = a; }
+                    s.Combos = ReadS(r); s.Demands = ReadS(r); s.Capacities = ReadS(r); s.Formulas = ReadS(r); s.CompParts = ReadS(r);
+                    n = r.ReadInt32(); for (int i = 0; i < n; i++) s.NoFsa.Add(r.ReadString());
+                    return s;
+                }
+            }
+            catch { return null; }
+        }
+
+        private class ResultSnapshot
+        {
+            public string Signature;
+            public Dictionary<int, double[]> Dcrs;
+            public Dictionary<int, string[]> Combos, Demands, Capacities, Formulas, CompParts;
+            public List<string> NoFsa;
+        }
+
+        private static ResultSnapshot lastSnapshot;
+
+        private static Dictionary<int, string[]> CloneS(Dictionary<int, string[]> d)
+        {
+            var r = new Dictionary<int, string[]>(d.Count);
+            foreach (var kv in d) r[kv.Key] = (string[])kv.Value.Clone();
+            return r;
+        }
+
+        private ResultSnapshot TakeSnapshot(string signature)
+        {
+            var dcrs = new Dictionary<int, double[]>(allLineDCRs.Count);
+            foreach (var kv in allLineDCRs) dcrs[kv.Key] = (double[])kv.Value.Clone();
+            return new ResultSnapshot { Signature = signature, Dcrs = dcrs, Combos = CloneS(allLineCombos), Demands = CloneS(allLineDemands), Capacities = CloneS(allLineCapacities), Formulas = CloneS(allLineFormulas), CompParts = CloneS(allLineCompParts), NoFsa = new List<string>(noFsaSections) };
+        }
+
+        private void RestoreSnapshot(ResultSnapshot s)
+        {
+            allLineDCRs.Clear(); foreach (var kv in s.Dcrs) allLineDCRs[kv.Key] = (double[])kv.Value.Clone();
+            Action<Dictionary<int, string[]>, Dictionary<int, string[]>> copy = (dst, src) => { dst.Clear(); foreach (var kv in src) dst[kv.Key] = (string[])kv.Value.Clone(); };
+            copy(allLineCombos, s.Combos); copy(allLineDemands, s.Demands); copy(allLineCapacities, s.Capacities); copy(allLineFormulas, s.Formulas); copy(allLineCompParts, s.CompParts);
+            noFsaSections.Clear(); noFsaSections.AddRange(s.NoFsa);
+        }
+
+        private static readonly Dictionary<Type, System.Reflection.PropertyInfo[]> sigProps = new Dictionary<Type, System.Reflection.PropertyInfo[]>();
+
+        private static void WriteObj(System.IO.BinaryWriter w, object o)
+        {
+            if (o == null) { w.Write("<null>"); return; }
+            var t = o.GetType();
+            System.Reflection.PropertyInfo[] props;
+            if (!sigProps.TryGetValue(t, out props))
+            {
+                props = t.GetProperties().Where(p => p.CanRead && p.GetIndexParameters().Length == 0 && (p.PropertyType.IsPrimitive || p.PropertyType.IsEnum || p.PropertyType == typeof(string))).OrderBy(p => p.Name, StringComparer.Ordinal).ToArray();
+                sigProps[t] = props;
+            }
+            foreach (var p in props) w.Write(Convert.ToString(p.GetValue(o, null), System.Globalization.CultureInfo.InvariantCulture) ?? "<null>");
+        }
+
+        private static void WriteArr(System.IO.BinaryWriter w, double[] a)
+        {
+            if (a == null) { w.Write(-1); return; }
+            w.Write(a.Length);
+            for (int i = 0; i < a.Length; i++) w.Write(a[i]);
+        }
+
+        private string ComputeInputSignature(AnalysisResultSet cache, List<MaterialProfile> materials)
+        {
+            using (var ms = new System.IO.MemoryStream())
+            using (var w = new System.IO.BinaryWriter(ms))
+            {
+                w.Write(cache.Segments); w.Write(FemSolver.IsImperial);
+                foreach (var m in materials) WriteObj(w, m);
+                foreach (var ln in lines)
+                {
+                    WriteObj(w, ln);
+                    PointF pa, pb;
+                    if (nodes.TryGetValue(ln.A, out pa)) { w.Write(pa.X); w.Write(pa.Y); }
+                    if (nodes.TryGetValue(ln.B, out pb)) { w.Write(pb.X); w.Write(pb.Y); }
+                    SectionProfile prof;
+                    if (!string.IsNullOrEmpty(ln.SectionName) && profileProps.TryGetValue(ln.SectionName, out prof)) WriteObj(w, prof); else w.Write("<noprofile>");
+                    Dictionary<string, LineAnalysisData> combos;
+                    if (!cache.LineResults.TryGetValue(ln.Id, out combos)) { w.Write("<noresult>"); continue; }
+                    foreach (var kv in combos.Where(k => k.Key.StartsWith("LRFD")).OrderBy(k => k.Key, StringComparer.Ordinal))
+                    {
+                        w.Write(kv.Key);
+                        WriteArr(w, kv.Value.N); WriteArr(w, kv.Value.M); WriteArr(w, kv.Value.V); WriteArr(w, kv.Value.Mz); WriteArr(w, kv.Value.Vy);
+                    }
+                }
+                w.Flush();
+                ms.Position = 0;
+                using (var sha = System.Security.Cryptography.SHA256.Create())
+                    return Convert.ToBase64String(sha.ComputeHash(ms));
+            }
+        }
+
+        private class DesignCaps { public double Pn, Tn, Mn_z, Mn_yTop, Mn_yB, Mn_z90, Mn_z270, Vnz, Vny; }
+
+        private DesignCaps ComputeCaps(Line ln, SectionProfile profile, MaterialProfile material)
+        {
+        SectionGenerator generator = new SectionGenerator();
+        if (profile.ShapeType == "Lipped C Shape") generator.GenerateLippedC(profile.A, profile.B, profile.C, profile.t, profile.R, 2, 4, 4, 3);
+        else generator.GenerateUShape(profile.A, profile.B, profile.t, profile.R, 4, 4, 3);
+        double genArea = generator.Area; double genIyy = generator.Iyy; double genIzz = generator.Izz;
+        if (profile.IsDoubleProfile) { genArea *= 2; genIyy *= 2; genIzz *= 2; }
+        if (profile.GrossArea > 0) { genArea = profile.GrossArea; genIyy = profile.GrossIx; genIzz = profile.GrossIy; }
+        double len_conv = FemSolver.IsImperial ? 0.00328084 : 0.001;
+        double area_conv = FemSolver.IsImperial ? 1.07639e-5 : 1e-6;
+        double inertia_conv = FemSolver.IsImperial ? 1.15822e-10 : 1e-12;
+        double fy_conv = FemSolver.IsImperial ? 20.88547 : 1000.0;
+        double m_Area = genArea * area_conv; if (m_Area <= 0) m_Area = 0.001;
+        double m_Iyy = genIyy * inertia_conv; double m_Izz = genIzz * inertia_conv;
+        double m_J = m_Iyy * 0.01; double m_Cw = 0.0;
+        double m_ro = Math.Sqrt((m_Iyy + m_Izz) / m_Area);
+        double m_xo = 0.0, m_yo = 0.0;
+        if (profile.GrossArea > 0)
+        {
+            m_J = profile.GrossJ * inertia_conv; m_Cw = profile.GrossCw * Math.Pow(len_conv, 6);
+            m_xo = profile.GrossXo * len_conv; m_yo = profile.GrossYo * len_conv;
+            if (profile.GrossRo > 0) m_ro = profile.GrossRo * len_conv;
+        }
+        double m_Sf_y = m_Iyy / ((profile.A * len_conv) / 2.0);
+        double m_Sf_z = m_Izz / ((profile.B * len_conv) / 2.0);
+        if (profile.GrossSx > 0) m_Sf_y = profile.GrossSx * Math.Pow(len_conv, 3);
+        if (profile.GrossSy > 0) m_Sf_z = profile.GrossSy * Math.Pow(len_conv, 3);
+        double m_Fy = material.Fy * fy_conv;
+        var p1 = nodes[ln.A]; var p2 = nodes[ln.B];
+        double L_total = Math.Sqrt(Math.Pow(p2.X - p1.X, 2) + Math.Pow(p2.Y - p1.Y, 2));
+        double Ly = (ln.Ly == -1) ? L_total : ln.Ly; double Lz = (ln.Lz == -1) ? L_total : ln.Lz;
+        double Lt = (ln.Lt == -1) ? L_total : ln.Lt; double LtB = (ln.LtBot == -1) ? L_total : ln.LtBot;
+        double E = FemSolver.E; double G = E / (2 * (1 + 0.3));
+        if (profile.MaterialE > 0) { E = profile.MaterialE * fy_conv; G = (profile.MaterialG > 0 ? profile.MaterialG : profile.MaterialE / 2.6) * fy_conv; }
+        double Pne = Math.Min(AisiDsmDesign.CalculateCompressionGlobal(m_Area, m_Iyy, m_Izz, m_J, m_Cw, m_yo, m_xo, m_ro, Ly, Lz, Lt, ln.Ky, ln.Kz, ln.Kt, E, G, m_Fy), AisiDsmDesign.CalculateCompressionGlobal(m_Area, m_Iyy, m_Izz, m_J, m_Cw, m_yo, m_xo, m_ro, Ly, Lz, LtB, ln.Ky, ln.Kz, ln.KtBot, E, G, m_Fy));
+        double Pnl = AisiDsmDesign.CalculateCompressionLocal(Pne, profile.P_crl, m_Area, m_Fy);
+        double Pnd = AisiDsmDesign.CalculateCompressionDistortional(profile.P_crd, m_Area, m_Fy);
+        double Pn = Math.Min(Pne, Math.Min(Pnl, Pnd));
+        double Tn = AisiDsmDesign.CalculateTension(m_Area, m_Fy);
+        double Mne_y = AisiDsmDesign.CalculateBendingGlobal(m_Area, m_Izz, m_J, m_Cw, m_ro, m_Sf_y, Lz, Lt, ln.Kz, ln.Kt, E, G, m_Fy);
+        double Mnl_y = AisiDsmDesign.CalculateBendingLocal(Mne_y, profile.M_Flange_crl, m_Sf_y, m_Fy);
+        double Mnd_y = AisiDsmDesign.CalculateBendingDistortional(profile.M_Flange_crd, m_Sf_y, m_Fy);
+        double Mn_y = Math.Min(Mne_y, Math.Min(Mnl_y, Mnd_y));
+        double Mne_yB = AisiDsmDesign.CalculateBendingGlobal(m_Area, m_Izz, m_J, m_Cw, m_ro, m_Sf_y, Lz, LtB, ln.Kz, ln.KtBot, E, G, m_Fy);
+        double Mn_yB = Math.Min(Mne_yB, Math.Min(AisiDsmDesign.CalculateBendingLocal(Mne_yB, profile.M_Flange_crl, m_Sf_y, m_Fy), Mnd_y));
+        double Mn_yTop = Mn_y;
+        double Mne_z = m_Sf_z * m_Fy;
+        double Mn_z90 = Math.Min(Mne_z, Math.Min(AisiDsmDesign.CalculateBendingLocal(Mne_z, profile.M90_crl, m_Sf_z, m_Fy), AisiDsmDesign.CalculateBendingDistortional(profile.M90_crd, m_Sf_z, m_Fy)));
+        double Mn_z270 = Math.Min(Mne_z, Math.Min(AisiDsmDesign.CalculateBendingLocal(Mne_z, profile.M270_crl, m_Sf_z, m_Fy), AisiDsmDesign.CalculateBendingDistortional(profile.M270_crd, m_Sf_z, m_Fy)));
+        double Mnl_z = AisiDsmDesign.CalculateBendingLocal(Mne_z, profile.M_Web_crl, m_Sf_z, m_Fy);
+        double Mnd_z = AisiDsmDesign.CalculateBendingDistortional(profile.M_Web_crd, m_Sf_z, m_Fy);
+        double Mn_z = Math.Min(Mne_z, Math.Min(Mnl_z, Mnd_z));
+        if (profile.HasFsa) Mn_z = Math.Min(Mn_z90, Mn_z270);
+        double h_web = profile.A * len_conv - 2 * profile.R * len_conv - 2 * profile.t * len_conv;
+        if (h_web <= 0) h_web = profile.A * len_conv;
+        double Vnz = AisiDsmDesign.CalculateShear(h_web, profile.t * len_conv, E, m_Fy);
+        double h_flange = profile.B * len_conv - profile.R * len_conv - profile.t * len_conv;
+        if (h_flange <= 0) h_flange = profile.B * len_conv;
+        double Vny = AisiDsmDesign.CalculateShear(h_flange, profile.t * len_conv, E, m_Fy) * (profile.ShapeType == "Lipped C Shape" ? 2 : 1);
+        if (profile.IsDoubleProfile) { Vnz *= 2; Vny *= 2; }
+            return new DesignCaps { Pn = Pn, Tn = Tn, Mn_z = Mn_z, Mn_yTop = Mn_yTop, Mn_yB = Mn_yB, Mn_z90 = Mn_z90, Mn_z270 = Mn_z270, Vnz = Vnz, Vny = Vny };
+        }
+
+        private double ComputeMaxDcrForProfile(Line ln, SectionProfile profile, MaterialProfile material, out string note)
+        {
+            note = "";
+            var cache = AnalysisResultCache.Current;
+            double phi_c = 0.85, phi_b = 0.90, phi_t = 0.90, phi_v = 0.95;
+            if (!profile.HasFsa) { note = "FSA yok"; return -1; }
+            if (!cache.LineResults.ContainsKey(ln.Id)) { note = "Analiz sonucu yok"; return -1; }
+
+            SectionGenerator generator = new SectionGenerator();
+            if (profile.ShapeType == "Lipped C Shape") generator.GenerateLippedC(profile.A, profile.B, profile.C, profile.t, profile.R, 2, 4, 4, 3);
+            else generator.GenerateUShape(profile.A, profile.B, profile.t, profile.R, 4, 4, 3);
+            double genArea = generator.Area; double genIyy = generator.Iyy; double genIzz = generator.Izz;
+            if (profile.IsDoubleProfile) { genArea *= 2; genIyy *= 2; genIzz *= 2; }
+            if (profile.GrossArea > 0) { genArea = profile.GrossArea; genIyy = profile.GrossIx; genIzz = profile.GrossIy; }
+
+            double len_conv = FemSolver.IsImperial ? 0.00328084 : 0.001;
+            double area_conv = FemSolver.IsImperial ? 1.07639e-5 : 1e-6;
+            double inertia_conv = FemSolver.IsImperial ? 1.15822e-10 : 1e-12;
+            double fy_conv = FemSolver.IsImperial ? 20.88547 : 1000.0;
+
+            double m_Area = genArea * area_conv; if (m_Area <= 0) m_Area = 0.001;
+            double m_Iyy = genIyy * inertia_conv; double m_Izz = genIzz * inertia_conv;
+            double m_J = m_Iyy * 0.01; double m_Cw = 0.0;
+            double m_ro = Math.Sqrt((m_Iyy + m_Izz) / m_Area);
+            double m_xo = 0.0, m_yo = 0.0;
+            if (profile.GrossArea > 0)
+            {
+                m_J = profile.GrossJ * inertia_conv; m_Cw = profile.GrossCw * Math.Pow(len_conv, 6);
+                m_xo = profile.GrossXo * len_conv; m_yo = profile.GrossYo * len_conv;
+                if (profile.GrossRo > 0) m_ro = profile.GrossRo * len_conv;
+            }
+            double m_Sf_y = m_Iyy / ((profile.A * len_conv) / 2.0);
+            double m_Sf_z = m_Izz / ((profile.B * len_conv) / 2.0);
+            if (profile.GrossSx > 0) m_Sf_y = profile.GrossSx * Math.Pow(len_conv, 3);
+            if (profile.GrossSy > 0) m_Sf_z = profile.GrossSy * Math.Pow(len_conv, 3);
+            double m_Fy = material.Fy * fy_conv;
+
+            var p1 = nodes[ln.A]; var p2 = nodes[ln.B];
+            double L_total = Math.Sqrt(Math.Pow(p2.X - p1.X, 2) + Math.Pow(p2.Y - p1.Y, 2));
+            double Ly = (ln.Ly == -1) ? L_total : ln.Ly; double Lz = (ln.Lz == -1) ? L_total : ln.Lz;
+            double Lt = (ln.Lt == -1) ? L_total : ln.Lt; double LtB = (ln.LtBot == -1) ? L_total : ln.LtBot;
+            double E = FemSolver.E; double G = E / (2 * (1 + 0.3));
+            if (profile.MaterialE > 0) { E = profile.MaterialE * fy_conv; G = (profile.MaterialG > 0 ? profile.MaterialG : profile.MaterialE / 2.6) * fy_conv; }
+
+            double Pne = Math.Min(AisiDsmDesign.CalculateCompressionGlobal(m_Area, m_Iyy, m_Izz, m_J, m_Cw, m_yo, m_xo, m_ro, Ly, Lz, Lt, ln.Ky, ln.Kz, ln.Kt, E, G, m_Fy), AisiDsmDesign.CalculateCompressionGlobal(m_Area, m_Iyy, m_Izz, m_J, m_Cw, m_yo, m_xo, m_ro, Ly, Lz, LtB, ln.Ky, ln.Kz, ln.KtBot, E, G, m_Fy));
+            double Pnl = AisiDsmDesign.CalculateCompressionLocal(Pne, profile.P_crl, m_Area, m_Fy);
+            double Pnd = AisiDsmDesign.CalculateCompressionDistortional(profile.P_crd, m_Area, m_Fy);
+            double Pn = Math.Min(Pne, Math.Min(Pnl, Pnd));
+            double Tn = AisiDsmDesign.CalculateTension(m_Area, m_Fy);
+
+            double Mne_y = AisiDsmDesign.CalculateBendingGlobal(m_Area, m_Izz, m_J, m_Cw, m_ro, m_Sf_y, Lz, Lt, ln.Kz, ln.Kt, E, G, m_Fy);
+            double Mnl_y = AisiDsmDesign.CalculateBendingLocal(Mne_y, profile.M_Flange_crl, m_Sf_y, m_Fy);
+            double Mnd_y = AisiDsmDesign.CalculateBendingDistortional(profile.M_Flange_crd, m_Sf_y, m_Fy);
+            double Mn_yTop = Math.Min(Mne_y, Math.Min(Mnl_y, Mnd_y));
+            double Mne_yB = AisiDsmDesign.CalculateBendingGlobal(m_Area, m_Izz, m_J, m_Cw, m_ro, m_Sf_y, Lz, LtB, ln.Kz, ln.KtBot, E, G, m_Fy);
+            double Mn_yB = Math.Min(Mne_yB, Math.Min(AisiDsmDesign.CalculateBendingLocal(Mne_yB, profile.M_Flange_crl, m_Sf_y, m_Fy), Mnd_y));
+
+            double Mne_z = m_Sf_z * m_Fy;
+            double Mn_z90 = Math.Min(Mne_z, Math.Min(AisiDsmDesign.CalculateBendingLocal(Mne_z, profile.M90_crl, m_Sf_z, m_Fy), AisiDsmDesign.CalculateBendingDistortional(profile.M90_crd, m_Sf_z, m_Fy)));
+            double Mn_z270 = Math.Min(Mne_z, Math.Min(AisiDsmDesign.CalculateBendingLocal(Mne_z, profile.M270_crl, m_Sf_z, m_Fy), AisiDsmDesign.CalculateBendingDistortional(profile.M270_crd, m_Sf_z, m_Fy)));
+
+            double h_web = profile.A * len_conv - 2 * profile.R * len_conv - 2 * profile.t * len_conv;
+            if (h_web <= 0) h_web = profile.A * len_conv;
+            double Vnz = AisiDsmDesign.CalculateShear(h_web, profile.t * len_conv, E, m_Fy);
+            double h_flange = profile.B * len_conv - profile.R * len_conv - profile.t * len_conv;
+            if (h_flange <= 0) h_flange = profile.B * len_conv;
+            double Vny = AisiDsmDesign.CalculateShear(h_flange, profile.t * len_conv, E, m_Fy) * (profile.ShapeType == "Lipped C Shape" ? 2 : 1);
+            if (profile.IsDoubleProfile) { Vnz *= 2; Vny *= 2; }
+
+            var lineDataCache = cache.LineResults[ln.Id];
+            var validCombos = lineDataCache.Keys.Where(k => k.StartsWith("LRFD")).ToList();
+            double theta = ln.Orientation * Math.PI / 180.0;
+            double maxDcr = 0;
+            for (int i = 0; i <= cache.Segments; i++)
+            {
+                foreach (var comboName in validCombos)
+                {
+                    var data = lineDataCache[comboName];
+                    double n_req = data.N[i];
+                    double m_total_frame = data.M[i];
+                    double v_total_frame = data.V[i];
+                    double mz_total_frame = data.Mz != null ? data.Mz[i] : 0.0;
+                    double vy_total_frame = data.Vy != null ? data.Vy[i] : 0.0;
+                    double my_signed = m_total_frame * Math.Cos(theta) - mz_total_frame * Math.Sin(theta);
+                    double mz_signed = m_total_frame * Math.Sin(theta) + mz_total_frame * Math.Cos(theta);
+                    double my_req = Math.Abs(my_signed), mz_req = Math.Abs(mz_signed);
+                    double vz_req = Math.Abs(v_total_frame * Math.Cos(theta) - vy_total_frame * Math.Sin(theta));
+                    double vy_req = Math.Abs(v_total_frame * Math.Sin(theta) + vy_total_frame * Math.Cos(theta));
+                    double Mn_z_use = mz_signed < 0 ? Mn_z90 : Mn_z270;
+                    double Mn_y_use = my_signed < 0 ? Mn_yB : Mn_yTop;
+                    double ab = n_req > 0
+                        ? (n_req / (phi_t * Tn)) + (my_req / (phi_b * Mn_y_use)) + (mz_req / (phi_b * Mn_z_use))
+                        : (Math.Abs(n_req) / (phi_c * Pn)) + (my_req / (phi_b * Mn_y_use)) + (mz_req / (phi_b * Mn_z_use));
+                    double dcr = Math.Max(ab, Math.Max(vz_req / (phi_v * Vnz), vy_req / (phi_v * Vny)));
+                    if (double.IsNaN(dcr) || double.IsInfinity(dcr)) dcr = 0;
+                    if (dcr > maxDcr) maxDcr = dcr;
+                }
+            }
+            return maxDcr;
+        }
+
+        private void ShowSectionAlternatives()
+        {
+            if (cmbLine.SelectedIndex < 0 || cmbLine.SelectedIndex >= lines.Count) return;
+            var ln = lines[cmbLine.SelectedIndex];
+            var curProfile = !string.IsNullOrEmpty(ln.SectionName) && profileProps.ContainsKey(ln.SectionName) ? profileProps[ln.SectionName] : null;
+            var material = curProfile != null ? curProfile.ResolveMaterial(MaterialDatabase.LoadMaterials(), ln.MaterialName) : MaterialDatabase.LoadMaterials().FirstOrDefault(m => m.Name == ln.MaterialName);
+            if (material == null) { MessageBox.Show("Seçili çizgiye malzeme atanmamış / bulunamadı.", "Bilgi", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
+
+            string wUnit = FemSolver.IsImperial ? "kip/ft" : "kN/m";
+            var rows = new List<Tuple<SectionProfile, double, double, string>>();
+            Cursor = Cursors.WaitCursor;
+            try
+            {
+                var altSource = AlternativeProfiles != null && AlternativeProfiles.Count > 0 ? (IEnumerable<SectionProfile>)AlternativeProfiles : profileProps.Values;
+                foreach (var p in altSource.OrderBy(x => x.Name))
+                {
+                    double density = p.MaterialDensity > 0 ? p.MaterialDensity : 7850.0;
+                    double w = p.GrossArea * 1e-6 * density * 9.80665 / 1000.0;
+                    if (FemSolver.IsImperial) w *= 0.0685218;
+                    string note; double dcr;
+                    try { dcr = ComputeMaxDcrForProfile(ln, p, material, out note); }
+                    catch (Exception ex) { dcr = -1; note = "Hesaplanamadı: " + ex.Message; }
+                    rows.Add(Tuple.Create(p, dcr, w, note));
+                }
+            }
+            finally { Cursor = Cursors.Default; }
+
+            var dlg = new Form { Text = $"Kesit Alternatifleri | Çizgi {ln.Id} | Mevcut kesit: {ln.SectionName} | Malzeme: {ln.MaterialName}", Size = new Size(760, 560), StartPosition = FormStartPosition.CenterParent };
+            var grid = new DataGridView { Dock = DockStyle.Fill, AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill, AllowUserToAddRows = false, ReadOnly = true, SelectionMode = DataGridViewSelectionMode.FullRowSelect, RowHeadersVisible = false };
+            grid.Columns.Add("Sec", "Kesit");
+            grid.Columns.Add("Dcr", "Maks. DCR");
+            grid.Columns.Add("Wt", $"Birim Ağırlık ({wUnit})");
+            grid.Columns.Add("Status", "Durum");
+            foreach (var r in rows.OrderBy(x => x.Item2 < 0 ? 1 : 0).ThenBy(x => x.Item3))
+            {
+                bool cur = r.Item1.Name == ln.SectionName;
+                string status = r.Item2 < 0 ? r.Item4 : (r.Item2 <= 1.0 ? "OK" : "YETERSİZ");
+                int idx = grid.Rows.Add(r.Item1.Name + (cur ? " (mevcut)" : ""), r.Item2 < 0 ? "-" : r.Item2.ToString("0.###"), r.Item3.ToString("0.####"), status);
+                var row = grid.Rows[idx];
+                if (r.Item2 > 1.0) row.DefaultCellStyle.ForeColor = Color.Red;
+                else if (r.Item2 >= 0) row.DefaultCellStyle.ForeColor = Color.DarkGreen;
+                else row.DefaultCellStyle.ForeColor = Color.Gray;
+                row.Cells["Wt"].Tag = r.Item3;
+                if (cur) row.DefaultCellStyle.Font = new System.Drawing.Font(grid.Font, FontStyle.Bold);
+            }
+            GridDataBar.Apply(grid, "Wt");
+            var lbl = new Label { Dock = DockStyle.Bottom, Height = 52, Text = "Not: İç kuvvetler mevcut kesitle yapılan analizden alınır (yeniden analiz yapılmaz); kendi ağırlık değişimi ve servis (sehim) kontrolü dahil değildir.\nAğırlık ölçeği listedeki profillere göre: en hafif = kısa yeşil çubuk, en ağır = tam kırmızı çubuk.", TextAlign = ContentAlignment.MiddleLeft };
+            dlg.Controls.Add(grid); dlg.Controls.Add(lbl);
+            dlg.Show(this);
         }
 
         private void CalculateAndDisplay()
@@ -1016,6 +1450,15 @@ namespace FreeBodySolver.UI
                 WriteSegmentDetail(doc, nf, bf, mf, sf, yf, ln, idx);
                 doc.Close();
                 var sbTxt = new System.Text.StringBuilder();
+                string uF = FemSolver.IsImperial ? "kip" : "kN", uM = FemSolver.IsImperial ? "kip-ft" : "kN-m", uL = FemSolver.IsImperial ? "ft" : "m";
+                var pa = nodes[ln.A]; var pb = nodes[ln.B];
+                double xs = Math.Sqrt(Math.Pow(pb.X - pa.X, 2) + Math.Pow(pb.Y - pa.Y, 2)) * idx / cache.Segments;
+                sbTxt.AppendLine("LINE " + ln.Id + "  -  station " + idx + "  (x = " + xs.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture) + " " + uL + ")  -  combination: " + allLineCombos[ln.Id][idx]);
+                sbTxt.AppendLine("SECTION: " + ln.SectionName + "  -  MATERIAL: " + ln.MaterialName);
+                sbTxt.AppendLine("DEMANDS (section axes, forces in " + uF + ", moments in " + uM + "): " + allLineDemands[ln.Id][idx] + "   [compressed part: " + allLineCompParts[ln.Id][idx] + "]");
+                sbTxt.AppendLine("CAPACITIES: " + allLineCapacities[ln.Id][idx]);
+                sbTxt.AppendLine("  => DCR = " + allLineDCRs[ln.Id][idx].ToString("0.000", System.Globalization.CultureInfo.InvariantCulture) + "  (" + allLineFormulas[ln.Id][idx] + ")");
+                sbTxt.AppendLine(new string('-', 110));
                 var rd = new iTextSharp.text.pdf.PdfReader(ms.ToArray());
                 for (int pg = 1; pg <= rd.NumberOfPages; pg++) sbTxt.AppendLine(iTextSharp.text.pdf.parser.PdfTextExtractor.GetTextFromPage(rd, pg));
                 rd.Close();
@@ -1065,7 +1508,7 @@ namespace FreeBodySolver.UI
                             pdfDoc.Add(new Paragraph(rptMetric ? "UNITS: Force = N | Moment = N-mm | Length = mm | Stress (E, G, Fy, Fcre, Fn) = MPa | Area = mm^2 | Ix, Iy, J = mm^4 | Cw = mm^6 | Section modulus = mm^3" : "UNITS: Force = kip | Moment = kip-ft | Length = ft | Stress (E, G, Fy, Fcre, Fn) = ksi | Area = ft^2 | Ix, Iy, J = ft^4 | Cw = ft^6 | Section modulus = ft^3", normalFont));
 
                             var profile = profileProps[ln.SectionName];
-                            var material = MaterialDatabase.LoadMaterials().FirstOrDefault(m => m.Name == ln.MaterialName);
+                            var material = profile.ResolveMaterial(MaterialDatabase.LoadMaterials(), ln.MaterialName);
 
                             SectionGenerator generator = new SectionGenerator();
                             if (profile.ShapeType == "Lipped C Shape")
@@ -1082,7 +1525,7 @@ namespace FreeBodySolver.UI
                             double len_conv = FemSolver.IsImperial ? 0.00328084 : 0.001;
                             double area_conv = FemSolver.IsImperial ? 1.07639e-5 : 1e-6;
                             double inertia_conv = FemSolver.IsImperial ? 1.15822e-10 : 1e-12;
-                            double fy_conv = FemSolver.IsImperial ? 0.145038 : 1000.0;
+                            double fy_conv = FemSolver.IsImperial ? 20.88547 : 1000.0;
 
                             double m_Area = genArea * area_conv;
                             if (m_Area <= 0) m_Area = 0.001;
@@ -1330,7 +1773,7 @@ namespace FreeBodySolver.UI
             doc.Add(new Paragraph("ANALYSIS RESULT", secFont) { SpacingBefore = 10f });
             doc.Add(new Paragraph($"Method: 2D linear-elastic frame analysis (direct stiffness), AISI S100-16 DSM checks.", normalFont));
             doc.Add(new Paragraph($"Model: {nodes.Count} nodes, {lines.Count} lines, {(cache.Supports?.Count ?? 0)} supported nodes, {segs} segments per line.", normalFont));
-            doc.Add(new Paragraph($"Load cases: {comboKeys.Count - nLrfd - nServ}, LRFD combinations: {nLrfd}, SERV combinations: {nServ}.", normalFont));
+            doc.Add(new Paragraph($"Load cases: {comboKeys.Count(k => !k.StartsWith("LRFD") && !k.StartsWith("SERV") && k != FemSolver.EnvelopeName)}, LRFD combinations: {nLrfd}, SERV combinations: {nServ}.", normalFont));
             doc.Add(new Paragraph($"Maximum DCR: {maxDcr:0.000} - {(maxDcr > 1.0 ? "NOT OK" : "OK")}", boldFont));
 
             // Sections used
@@ -1347,7 +1790,8 @@ namespace FreeBodySolver.UI
             doc.Add(new Paragraph("DEFORMED SHAPES", secFont));
             {
                 var defLine = lines.FirstOrDefault();
-                foreach (var cn in results.Keys.OrderBy(k => k.StartsWith("LRFD") ? 1 : k.StartsWith("SERV") ? 2 : 0))
+                var envOnly = results.ContainsKey(FemSolver.EnvelopeName) ? new List<string> { FemSolver.EnvelopeName } : results.Keys.ToList();
+                foreach (var cn in envOnly)
                 {
                     if (defLine == null) break;
                     using (Bitmap bmp = CreateDiagramBitmap("D", cn, defLine, 1200, 520))
@@ -1370,7 +1814,7 @@ namespace FreeBodySolver.UI
                 foreach (var ln in lines) if (allLineDCRs.ContainsKey(ln.Id)) { double mv = GovMax(ln.Id, allLineDCRs[ln.Id]); if (mv > diagMax) { diagMax = mv; diagLine = ln; } }
                 if (diagLine == null) diagLine = lines.FirstOrDefault();
                 var fTypes = new[] { Tuple.Create("N", "Axial Force N"), Tuple.Create("Vz", "Shear Vz"), Tuple.Create("My", "Moment My"), Tuple.Create("Vy", "Shear Vy"), Tuple.Create("Mz", "Moment Mz") };
-                foreach (var cn in results.Keys.OrderBy(k => k.StartsWith("LRFD") ? 1 : k.StartsWith("SERV") ? 2 : 0))
+                foreach (var cn in results.ContainsKey(FemSolver.EnvelopeName) ? new List<string> { FemSolver.EnvelopeName } : results.Keys.ToList())
                 {
                     if (diagLine == null) break;
                     doc.NewPage();
@@ -1413,7 +1857,7 @@ namespace FreeBodySolver.UI
             var comboKeys = results.Keys.ToList();
             var strengthCombos = comboKeys.Where(k => k.StartsWith("LRFD")).ToList();
             var servCombos = comboKeys.Where(k => k.StartsWith("SERV")).ToList();
-            var caseCombos = comboKeys.Where(k => !k.StartsWith("LRFD") && !k.StartsWith("SERV")).ToList();
+            var caseCombos = comboKeys.Where(k => !k.StartsWith("LRFD") && !k.StartsWith("SERV") && k != FemSolver.EnvelopeName).ToList();
 
             doc.Add(new Paragraph("AISI S100-16 DESIGN CHECK REPORT", titleFont) { Alignment = Element.ALIGN_CENTER });
             doc.Add(new Paragraph("North American Specification for the Design of Cold-Formed Steel Structural Members", normalFont) { Alignment = Element.ALIGN_CENTER });

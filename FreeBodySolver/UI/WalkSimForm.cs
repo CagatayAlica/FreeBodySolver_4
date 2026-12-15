@@ -113,7 +113,7 @@ namespace FreeBodySolver.UI
             numFs.ValueChanged += paceChanged;
             numSpeed.ValueChanged += paceChanged;
             add(imp ? "Speed (ft/s):" : "Speed (m/s):", numSpeed, 0.1m, 20m, imp ? 4.3m : 1.3m, 0.1m, 2, 55);
-            add("Damping (%):", numDamp, 0.1m, 20m, 1.0m, 0.1m, 1, 50);
+            add("Damping (%):", numDamp, 0.1m, 20m, 5.0m, 0.1m, 1, 50);
             add("Scale:", numScale, 1, 100000, 500, 100, 0, 65);
             btnRun.Text = SymPlay; btnRun.Font = new Font("Segoe UI Symbol", 11f); btnRun.Location = new Point(x, 7); btnRun.Size = new Size(50, 26);
             btnRun.Click += (s, e) => RunSimulation();

@@ -27,7 +27,7 @@ namespace FreeBodySolver.Solver
                         double ac = FemSolver.IsImperial ? 1.07639e-5 : 1e-6; double ic = FemSolver.IsImperial ? 1.15822e-10 : 1e-12;
                         double a0 = generator.Area * ac, iy0 = generator.Iyy * ic, iz0 = generator.Izz * ic;
                         if (prof.IsDoubleProfile) { a0 *= 2; iy0 *= 2; iz0 *= 2; }
-                        if (prof.GrossArea > 0) { a0 = prof.GrossArea * 1e-6; iy0 = prof.GrossIx * 1e-12; iz0 = prof.GrossIy * 1e-12; }
+                        if (prof.GrossArea > 0) { a0 = prof.GrossArea * ac; iy0 = prof.GrossIx * ic; iz0 = prof.GrossIy * ic; }
                         sp = (a0, iy0, iz0);
                         sectionPropCache[key] = sp;
                     }
@@ -48,13 +48,36 @@ namespace FreeBodySolver.Solver
             N = new double[segments + 1]; D = new double[segments + 1];
             Mz_frame = new double[segments + 1]; Vy_frame = new double[segments + 1];
 
+            if (comboName == FemSolver.EnvelopeName)
+            {
+                bool first = true;
+                foreach (var cn in FemSolver.LastSolvedCombos.Keys)
+                {
+                    if (!FemSolver.IsStrengthCombo(cn)) continue;
+                    GetLineDataShared(ln, cn, segments, nodes, nodeMap, lineLoads, results, out double[] ex, out double[] emy, out double[] evz, out double[] en, out double[] ed, out double[] emz, out double[] evy, supports);
+                    for (int k = 0; k <= segments; k++)
+                    {
+                        if (first) { X[k] = ex[k]; My_frame[k] = emy[k]; Vz_frame[k] = evz[k]; N[k] = en[k]; D[k] = ed[k]; Mz_frame[k] = emz[k]; Vy_frame[k] = evy[k]; continue; }
+                        if (Math.Abs(emy[k]) > Math.Abs(My_frame[k])) My_frame[k] = emy[k];
+                        if (Math.Abs(evz[k]) > Math.Abs(Vz_frame[k])) Vz_frame[k] = evz[k];
+                        if (Math.Abs(en[k]) > Math.Abs(N[k])) N[k] = en[k];
+                        if (Math.Abs(ed[k]) > Math.Abs(D[k])) D[k] = ed[k];
+                        if (Math.Abs(emz[k]) > Math.Abs(Mz_frame[k])) Mz_frame[k] = emz[k];
+                        if (Math.Abs(evy[k]) > Math.Abs(Vy_frame[k])) Vy_frame[k] = evy[k];
+                    }
+                    first = false;
+                }
+                return;
+            }
             if (!results.ContainsKey(comboName)) return;
-            double[] U = results[comboName].U; var combo = FemSolver.LastSolvedCombos[comboName];
-            var p1 = nodes[ln.A]; var p2 = nodes[ln.B];
+            if (!FemSolver.LastSolvedCombos.TryGetValue(comboName, out var combo)) return;
+            double[] U = results[comboName].U;
+            if (!nodes.TryGetValue(ln.A, out var p1) || !nodes.TryGetValue(ln.B, out var p2)) return;
+            if (!nodeMap.TryGetValue(ln.A, out int iA) || !nodeMap.TryGetValue(ln.B, out int iB)) return;
             double dx = p2.X - p1.X; double dz = p2.Y - p1.Y;
             double L = Math.Sqrt(dx * dx + dz * dz); if (L < 1e-6) return;
             double c = dx / L; double s = dz / L;
-            double[] u_global = new double[6] { U[nodeMap[ln.A] * 3], U[nodeMap[ln.A] * 3 + 1], U[nodeMap[ln.A] * 3 + 2], U[nodeMap[ln.B] * 3], U[nodeMap[ln.B] * 3 + 1], U[nodeMap[ln.B] * 3 + 2] };
+            double[] u_global = new double[6] { U[iA * 3], U[iA * 3 + 1], U[iA * 3 + 2], U[iB * 3], U[iB * 3 + 1], U[iB * 3 + 2] };
             double[,] T = new double[6, 6]; T[0, 0] = c; T[0, 1] = s; T[1, 0] = -s; T[1, 1] = c; T[2, 2] = 1; T[3, 3] = c; T[3, 4] = s; T[4, 3] = -s; T[4, 4] = c; T[5, 5] = 1;
             double[] u_local = FemSolver.Multiply(T, u_global);
 

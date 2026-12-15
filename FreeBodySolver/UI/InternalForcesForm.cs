@@ -30,6 +30,14 @@ namespace FreeBodySolver.UI
         private DataGridView dgvTable;
         private float zoom = 1f;
         private PointF pan = new PointF(0, 0);
+        private bool isPanning;
+        private Point panStart;
+        private PointF panOrigin;
+
+        private sealed class ZoomPictureBox : PictureBox
+        {
+            public ZoomPictureBox() { SetStyle(ControlStyles.Selectable, true); TabStop = true; }
+        }
 
         private PointF currentMouseLoc;
         private string hoverText = "";
@@ -116,8 +124,19 @@ namespace FreeBodySolver.UI
             };
 
             // --- 3. ÇİZİM ALANI ---
-            canvas = new PictureBox { Dock = DockStyle.Fill, BackColor = Color.White };
+            canvas = new ZoomPictureBox { Dock = DockStyle.Fill, BackColor = Color.White };
             canvas.Paint += Canvas_Paint;
+            canvas.MouseEnter += (s, e) => canvas.Focus();
+            canvas.MouseWheel += Canvas_MouseWheel;
+            canvas.MouseDown += (s, e) =>
+            {
+                if (e.Button == MouseButtons.Left || e.Button == MouseButtons.Middle)
+                {
+                    isPanning = true; panStart = e.Location; panOrigin = pan; canvas.Cursor = Cursors.SizeAll;
+                }
+            };
+            canvas.MouseUp += (s, e) => { isPanning = false; canvas.Cursor = Cursors.Default; };
+            canvas.DoubleClick += (s, e) => { ZoomExtent(); canvas.Invalidate(); };
             canvas.Resize += (s, e) => { ZoomExtent(); canvas.Invalidate(); };
             canvas.MouseMove += Canvas_MouseMove;
             canvas.MouseLeave += (s, e) => { isHovering = false; canvas.Invalidate(); };
@@ -271,8 +290,24 @@ namespace FreeBodySolver.UI
             return WorldToPixel(pw);
         }
 
+        private void Canvas_MouseWheel(object sender, MouseEventArgs e)
+        {
+            float factor = e.Delta > 0 ? 1.15f : 1f / 1.15f;
+            float newZoom = Math.Max(0.001f, Math.Min(100000f, zoom * factor));
+            factor = newZoom / zoom;
+            pan = new PointF(e.X - (e.X - pan.X) * factor, e.Y - (e.Y - pan.Y) * factor);
+            zoom = newZoom;
+            canvas.Invalidate();
+        }
+
         private void Canvas_MouseMove(object sender, MouseEventArgs e)
         {
+            if (isPanning)
+            {
+                pan = new PointF(panOrigin.X + e.X - panStart.X, panOrigin.Y + e.Y - panStart.Y);
+                canvas.Invalidate();
+                return;
+            }
             currentMouseLoc = e.Location;
             string newHoverText = "";
             int forceType = cmbForceType.SelectedIndex;

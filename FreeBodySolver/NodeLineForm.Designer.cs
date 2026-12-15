@@ -19,16 +19,12 @@
 		{
             this.topPanel = new System.Windows.Forms.Panel();
             this.definitions = new System.Windows.Forms.GroupBox();
-            this.btnAssignMaterial = new System.Windows.Forms.Button();
-            this.btnSection = new System.Windows.Forms.Button();
             this.btnClear = new System.Windows.Forms.Button();
             this.cmbSectionDb = new System.Windows.Forms.ComboBox();
             this.label1 = new System.Windows.Forms.Label();
-            this.btnAddLoad = new System.Windows.Forms.Button();
             this.btnDimH = new System.Windows.Forms.Button();
             this.btnDimV = new System.Windows.Forms.Button();
             this.btnDimA = new System.Windows.Forms.Button();
-            this.btnAddLoadLine = new System.Windows.Forms.Button();
             this.btnDeflAdd = new System.Windows.Forms.Button();
             this.groupBox2 = new System.Windows.Forms.GroupBox();
             this.lblNodeId = new System.Windows.Forms.Label();
@@ -59,6 +55,10 @@
             this.chkShowUniformLoads = new System.Windows.Forms.CheckBox();
             this.chkShowNodalLoads = new System.Windows.Forms.CheckBox();
             this.chkShowDeflGroups = new System.Windows.Forms.CheckBox();
+            this.btnAssignMaterial = new System.Windows.Forms.Button();
+            this.btnSection = new System.Windows.Forms.Button();
+            this.btnAddLoad = new System.Windows.Forms.Button();
+            this.btnAddLoadLine = new System.Windows.Forms.Button();
             this.btnZoomExtent = new System.Windows.Forms.Button();
             this.btnSolve = new System.Windows.Forms.Button();
             this.lblUnit = new System.Windows.Forms.Label();
@@ -71,16 +71,73 @@
             this.btnUndo = new System.Windows.Forms.Button();
             this.btnRedo = new System.Windows.Forms.Button();
             this.btnModal = new System.Windows.Forms.Button();
+            this.btnConnections = new System.Windows.Forms.Button();
             this.btnDesignCheck = new System.Windows.Forms.Button();
             this.canvas = new System.Windows.Forms.PictureBox();
             this.statusLabel = new System.Windows.Forms.Label();
             this.lstNodes = new System.Windows.Forms.ListBox();
             this.lstLines = new System.Windows.Forms.ListBox();
+            this.mainMenu = new System.Windows.Forms.MenuStrip();
+            this.miFile = new System.Windows.Forms.ToolStripMenuItem();
+            this.miNew = new System.Windows.Forms.ToolStripMenuItem();
+            this.miOpen = new System.Windows.Forms.ToolStripMenuItem();
+            this.sep1 = new System.Windows.Forms.ToolStripSeparator();
+            this.miSave = new System.Windows.Forms.ToolStripMenuItem();
+            this.miSaveAs = new System.Windows.Forms.ToolStripMenuItem();
+            this.sep2 = new System.Windows.Forms.ToolStripSeparator();
+            this.miImportDxf = new System.Windows.Forms.ToolStripMenuItem();
+            this.sep3 = new System.Windows.Forms.ToolStripSeparator();
+            this.miExit = new System.Windows.Forms.ToolStripMenuItem();
+            this.miEdit = new System.Windows.Forms.ToolStripMenuItem();
+            this.miUndo = new System.Windows.Forms.ToolStripMenuItem();
+            this.miRedo = new System.Windows.Forms.ToolStripMenuItem();
+            this.sep4 = new System.Windows.Forms.ToolStripSeparator();
+            this.miClearSelection = new System.Windows.Forms.ToolStripMenuItem();
+            this.miGeometry = new System.Windows.Forms.ToolStripMenuItem();
+            this.miGeoNode = new System.Windows.Forms.ToolStripMenuItem();
+            this.miGeoLine = new System.Windows.Forms.ToolStripMenuItem();
+            this.miGeoSupport = new System.Windows.Forms.ToolStripMenuItem();
+            this.miView = new System.Windows.Forms.ToolStripMenuItem();
+            this.miZoomExtent = new System.Windows.Forms.ToolStripMenuItem();
+            this.sep5 = new System.Windows.Forms.ToolStripSeparator();
+            this.miShowSectionInfo = new System.Windows.Forms.ToolStripMenuItem();
+            this.miShowLineIds = new System.Windows.Forms.ToolStripMenuItem();
+            this.miShowNodeIds = new System.Windows.Forms.ToolStripMenuItem();
+            this.miShowMinMax = new System.Windows.Forms.ToolStripMenuItem();
+            this.miShowDimensions = new System.Windows.Forms.ToolStripMenuItem();
+            this.sep6 = new System.Windows.Forms.ToolStripSeparator();
+            this.miShowUniformLoads = new System.Windows.Forms.ToolStripMenuItem();
+            this.miShowNodalLoads = new System.Windows.Forms.ToolStripMenuItem();
+            this.miShowDeflGroups = new System.Windows.Forms.ToolStripMenuItem();
+            this.miShowBuckling = new System.Windows.Forms.ToolStripMenuItem();
+            this.miSettings = new System.Windows.Forms.ToolStripMenuItem();
+            this.miUnits = new System.Windows.Forms.ToolStripMenuItem();
+            this.miMetric = new System.Windows.Forms.ToolStripMenuItem();
+            this.miImperial = new System.Windows.Forms.ToolStripMenuItem();
+            this.sep7 = new System.Windows.Forms.ToolStripSeparator();
+            this.miCode = new System.Windows.Forms.ToolStripMenuItem();
+            this.miLoadCode = new System.Windows.Forms.ToolStripMenuItem();
+            this.miDesignCode = new System.Windows.Forms.ToolStripMenuItem();
+            this.miSections = new System.Windows.Forms.ToolStripMenuItem();
+            this.miMaterials = new System.Windows.Forms.ToolStripMenuItem();
+            this.miLoads = new System.Windows.Forms.ToolStripMenuItem();
+            this.miNodeLoad = new System.Windows.Forms.ToolStripMenuItem();
+            this.miLineLoad = new System.Windows.Forms.ToolStripMenuItem();
+            this.miAnalysis = new System.Windows.Forms.ToolStripMenuItem();
+            this.miStatic = new System.Windows.Forms.ToolStripMenuItem();
+            this.miModal = new System.Windows.Forms.ToolStripMenuItem();
+            this.miDesign = new System.Windows.Forms.ToolStripMenuItem();
+            this.miDesignCheck = new System.Windows.Forms.ToolStripMenuItem();
+            this.miConnections = new System.Windows.Forms.ToolStripMenuItem();
+            this.miExport = new System.Windows.Forms.ToolStripMenuItem();
+            this.miExportImage = new System.Windows.Forms.ToolStripMenuItem();
+            this.miExportReport = new System.Windows.Forms.ToolStripMenuItem();
             this.topPanel.SuspendLayout();
             this.definitions.SuspendLayout();
             this.groupBox2.SuspendLayout();
             this.groupBox1.SuspendLayout();
             ((System.ComponentModel.ISupportInitialize)(this.canvas)).BeginInit();
+            this.mainMenu.SuspendLayout();
             this.SuspendLayout();
             // 
             // topPanel
@@ -88,71 +145,32 @@
             this.topPanel.Controls.Add(this.definitions);
             this.topPanel.Controls.Add(this.groupBox2);
             this.topPanel.Controls.Add(this.groupBox1);
-            this.topPanel.Controls.Add(this.btnZoomExtent);
-            this.topPanel.Controls.Add(this.btnSolve);
-            this.topPanel.Controls.Add(this.lblUnit);
-            this.topPanel.Controls.Add(this.cmbUnitSystem);
-            this.topPanel.Controls.Add(this.btnNewModel);
-            this.topPanel.Controls.Add(this.btnLoadModel);
-            this.topPanel.Controls.Add(this.btnImportDxf);
-            this.topPanel.Controls.Add(this.btnSaveModel);
-            this.topPanel.Controls.Add(this.btnSaveAsModel);
-            this.topPanel.Controls.Add(this.btnUndo);
-            this.topPanel.Controls.Add(this.btnRedo);
-            this.topPanel.Controls.Add(this.btnModal);
-            this.topPanel.Controls.Add(this.btnDesignCheck);
             this.topPanel.Dock = System.Windows.Forms.DockStyle.Top;
-            this.topPanel.Location = new System.Drawing.Point(0, 0);
+            this.topPanel.Location = new System.Drawing.Point(0, 24);
             this.topPanel.Name = "topPanel";
-            this.topPanel.Size = new System.Drawing.Size(1250, 197);
+            this.topPanel.Size = new System.Drawing.Size(1375, 110);
             this.topPanel.TabIndex = 4;
             this.topPanel.Paint += new System.Windows.Forms.PaintEventHandler(this.topPanel_Paint);
             // 
             // definitions
             // 
-            this.definitions.Controls.Add(this.btnAssignMaterial);
-            this.definitions.Controls.Add(this.btnSection);
             this.definitions.Controls.Add(this.btnClear);
             this.definitions.Controls.Add(this.cmbSectionDb);
             this.definitions.Controls.Add(this.label1);
-            this.definitions.Controls.Add(this.btnAddLoad);
             this.definitions.Controls.Add(this.btnDimH);
             this.definitions.Controls.Add(this.btnDimV);
             this.definitions.Controls.Add(this.btnDimA);
-            this.definitions.Controls.Add(this.btnAddLoadLine);
             this.definitions.Controls.Add(this.btnDeflAdd);
-            this.definitions.Location = new System.Drawing.Point(469, 47);
+            this.definitions.Location = new System.Drawing.Point(469, 6);
             this.definitions.Name = "definitions";
-            this.definitions.Size = new System.Drawing.Size(362, 145);
+            this.definitions.Size = new System.Drawing.Size(362, 95);
             this.definitions.TabIndex = 43;
             this.definitions.TabStop = false;
             this.definitions.Text = "Definitions";
             // 
-            // btnAssignMaterial
-            // 
-            this.btnAssignMaterial.BackColor = System.Drawing.Color.LightCyan;
-            this.btnAssignMaterial.Location = new System.Drawing.Point(6, 18);
-            this.btnAssignMaterial.Name = "btnAssignMaterial";
-            this.btnAssignMaterial.Size = new System.Drawing.Size(110, 25);
-            this.btnAssignMaterial.TabIndex = 38;
-            this.btnAssignMaterial.Text = "Material";
-            this.btnAssignMaterial.UseVisualStyleBackColor = false;
-            this.btnAssignMaterial.Click += new System.EventHandler(this.BtnAssignMaterial_Click);
-            // 
-            // btnSection
-            // 
-            this.btnSection.BackColor = System.Drawing.Color.LightCyan;
-            this.btnSection.Location = new System.Drawing.Point(6, 48);
-            this.btnSection.Name = "btnSection";
-            this.btnSection.Size = new System.Drawing.Size(110, 25);
-            this.btnSection.TabIndex = 37;
-            this.btnSection.Text = "Sections";
-            this.btnSection.UseVisualStyleBackColor = false;
-            this.btnSection.Click += new System.EventHandler(this.BtnSection_Click);
-            // 
             // btnClear
             // 
-            this.btnClear.Location = new System.Drawing.Point(238, 80);
+            this.btnClear.Location = new System.Drawing.Point(238, 32);
             this.btnClear.Name = "btnClear";
             this.btnClear.Size = new System.Drawing.Size(110, 25);
             this.btnClear.TabIndex = 25;
@@ -164,7 +182,7 @@
             // 
             this.cmbSectionDb.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
             this.cmbSectionDb.FormattingEnabled = true;
-            this.cmbSectionDb.Location = new System.Drawing.Point(122, 51);
+            this.cmbSectionDb.Location = new System.Drawing.Point(122, 34);
             this.cmbSectionDb.Name = "cmbSectionDb";
             this.cmbSectionDb.Size = new System.Drawing.Size(110, 21);
             this.cmbSectionDb.TabIndex = 20;
@@ -175,25 +193,15 @@
             // label1
             // 
             this.label1.AutoSize = true;
-            this.label1.Location = new System.Drawing.Point(122, 34);
+            this.label1.Location = new System.Drawing.Point(122, 17);
             this.label1.Name = "label1";
             this.label1.Size = new System.Drawing.Size(92, 13);
             this.label1.TabIndex = 40;
             this.label1.Text = "Section Database";
             // 
-            // btnAddLoad
-            // 
-            this.btnAddLoad.Location = new System.Drawing.Point(238, 18);
-            this.btnAddLoad.Name = "btnAddLoad";
-            this.btnAddLoad.Size = new System.Drawing.Size(110, 25);
-            this.btnAddLoad.TabIndex = 7;
-            this.btnAddLoad.Text = "Add Nodal Load";
-            this.btnAddLoad.UseVisualStyleBackColor = true;
-            this.btnAddLoad.Click += new System.EventHandler(this.BtnAddLoad_Click);
-            // 
             // btnDimH
             // 
-            this.btnDimH.Location = new System.Drawing.Point(6, 110);
+            this.btnDimH.Location = new System.Drawing.Point(6, 62);
             this.btnDimH.Name = "btnDimH";
             this.btnDimH.Size = new System.Drawing.Size(110, 25);
             this.btnDimH.TabIndex = 51;
@@ -203,7 +211,7 @@
             // 
             // btnDimV
             // 
-            this.btnDimV.Location = new System.Drawing.Point(122, 110);
+            this.btnDimV.Location = new System.Drawing.Point(122, 62);
             this.btnDimV.Name = "btnDimV";
             this.btnDimV.Size = new System.Drawing.Size(110, 25);
             this.btnDimV.TabIndex = 52;
@@ -213,7 +221,7 @@
             // 
             // btnDimA
             // 
-            this.btnDimA.Location = new System.Drawing.Point(238, 110);
+            this.btnDimA.Location = new System.Drawing.Point(238, 62);
             this.btnDimA.Name = "btnDimA";
             this.btnDimA.Size = new System.Drawing.Size(110, 25);
             this.btnDimA.TabIndex = 53;
@@ -221,19 +229,9 @@
             this.btnDimA.UseVisualStyleBackColor = true;
             this.btnDimA.Click += new System.EventHandler(this.BtnDimA_Click);
             // 
-            // btnAddLoadLine
-            // 
-            this.btnAddLoadLine.Location = new System.Drawing.Point(238, 49);
-            this.btnAddLoadLine.Name = "btnAddLoadLine";
-            this.btnAddLoadLine.Size = new System.Drawing.Size(110, 25);
-            this.btnAddLoadLine.TabIndex = 19;
-            this.btnAddLoadLine.Text = "Add Line Load";
-            this.btnAddLoadLine.UseVisualStyleBackColor = true;
-            this.btnAddLoadLine.Click += new System.EventHandler(this.BtnAddLoadLine_Click);
-            // 
             // btnDeflAdd
             // 
-            this.btnDeflAdd.Location = new System.Drawing.Point(6, 79);
+            this.btnDeflAdd.Location = new System.Drawing.Point(6, 31);
             this.btnDeflAdd.Name = "btnDeflAdd";
             this.btnDeflAdd.Size = new System.Drawing.Size(110, 25);
             this.btnDeflAdd.TabIndex = 55;
@@ -261,7 +259,7 @@
             this.groupBox2.Controls.Add(this.lblLineB);
             this.groupBox2.Controls.Add(this.lblLineA);
             this.groupBox2.Controls.Add(this.txtLineA);
-            this.groupBox2.Location = new System.Drawing.Point(12, 46);
+            this.groupBox2.Location = new System.Drawing.Point(12, 6);
             this.groupBox2.Name = "groupBox2";
             this.groupBox2.Size = new System.Drawing.Size(451, 146);
             this.groupBox2.TabIndex = 42;
@@ -439,9 +437,9 @@
             this.groupBox1.Controls.Add(this.chkShowUniformLoads);
             this.groupBox1.Controls.Add(this.chkShowNodalLoads);
             this.groupBox1.Controls.Add(this.chkShowDeflGroups);
-            this.groupBox1.Location = new System.Drawing.Point(837, 12);
+            this.groupBox1.Location = new System.Drawing.Point(837, 6);
             this.groupBox1.Name = "groupBox1";
-            this.groupBox1.Size = new System.Drawing.Size(267, 180);
+            this.groupBox1.Size = new System.Drawing.Size(494, 95);
             this.groupBox1.TabIndex = 41;
             this.groupBox1.TabStop = false;
             this.groupBox1.Text = "View States";
@@ -464,7 +462,7 @@
             this.chkShowDimensions.AutoSize = true;
             this.chkShowDimensions.Checked = true;
             this.chkShowDimensions.CheckState = System.Windows.Forms.CheckState.Checked;
-            this.chkShowDimensions.Location = new System.Drawing.Point(15, 98);
+            this.chkShowDimensions.Location = new System.Drawing.Point(15, 61);
             this.chkShowDimensions.Name = "chkShowDimensions";
             this.chkShowDimensions.Size = new System.Drawing.Size(95, 17);
             this.chkShowDimensions.TabIndex = 11;
@@ -477,7 +475,7 @@
             this.chkShowMinMax.AutoSize = true;
             this.chkShowMinMax.Checked = true;
             this.chkShowMinMax.CheckState = System.Windows.Forms.CheckState.Checked;
-            this.chkShowMinMax.Location = new System.Drawing.Point(15, 78);
+            this.chkShowMinMax.Location = new System.Drawing.Point(362, 36);
             this.chkShowMinMax.Name = "chkShowMinMax";
             this.chkShowMinMax.Size = new System.Drawing.Size(102, 17);
             this.chkShowMinMax.TabIndex = 10;
@@ -490,7 +488,7 @@
             this.chkShowNodeIds.AutoSize = true;
             this.chkShowNodeIds.Checked = true;
             this.chkShowNodeIds.CheckState = System.Windows.Forms.CheckState.Checked;
-            this.chkShowNodeIds.Location = new System.Drawing.Point(15, 58);
+            this.chkShowNodeIds.Location = new System.Drawing.Point(362, 16);
             this.chkShowNodeIds.Name = "chkShowNodeIds";
             this.chkShowNodeIds.Size = new System.Drawing.Size(103, 17);
             this.chkShowNodeIds.TabIndex = 8;
@@ -516,7 +514,7 @@
             this.chkShowBuckling.AutoSize = true;
             this.chkShowBuckling.Checked = true;
             this.chkShowBuckling.CheckState = System.Windows.Forms.CheckState.Checked;
-            this.chkShowBuckling.Location = new System.Drawing.Point(151, 78);
+            this.chkShowBuckling.Location = new System.Drawing.Point(251, 36);
             this.chkShowBuckling.Name = "chkShowBuckling";
             this.chkShowBuckling.Size = new System.Drawing.Size(105, 17);
             this.chkShowBuckling.TabIndex = 13;
@@ -555,13 +553,55 @@
             this.chkShowDeflGroups.AutoSize = true;
             this.chkShowDeflGroups.Checked = true;
             this.chkShowDeflGroups.CheckState = System.Windows.Forms.CheckState.Checked;
-            this.chkShowDeflGroups.Location = new System.Drawing.Point(151, 58);
+            this.chkShowDeflGroups.Location = new System.Drawing.Point(251, 16);
             this.chkShowDeflGroups.Name = "chkShowDeflGroups";
             this.chkShowDeflGroups.Size = new System.Drawing.Size(111, 17);
             this.chkShowDeflGroups.TabIndex = 50;
             this.chkShowDeflGroups.Text = "Deflection Groups";
             this.chkShowDeflGroups.UseVisualStyleBackColor = true;
             this.chkShowDeflGroups.CheckedChanged += new System.EventHandler(this.ChkDisplayOption_CheckedChanged);
+            // 
+            // btnAssignMaterial
+            // 
+            this.btnAssignMaterial.BackColor = System.Drawing.Color.LightCyan;
+            this.btnAssignMaterial.Location = new System.Drawing.Point(6, 18);
+            this.btnAssignMaterial.Name = "btnAssignMaterial";
+            this.btnAssignMaterial.Size = new System.Drawing.Size(110, 25);
+            this.btnAssignMaterial.TabIndex = 38;
+            this.btnAssignMaterial.Text = "Material";
+            this.btnAssignMaterial.UseVisualStyleBackColor = false;
+            this.btnAssignMaterial.Click += new System.EventHandler(this.BtnAssignMaterial_Click);
+            // 
+            // btnSection
+            // 
+            this.btnSection.BackColor = System.Drawing.Color.LightCyan;
+            this.btnSection.Location = new System.Drawing.Point(6, 48);
+            this.btnSection.Name = "btnSection";
+            this.btnSection.Size = new System.Drawing.Size(110, 25);
+            this.btnSection.TabIndex = 37;
+            this.btnSection.Text = "Sections";
+            this.btnSection.UseVisualStyleBackColor = false;
+            this.btnSection.Click += new System.EventHandler(this.BtnSection_Click);
+            // 
+            // btnAddLoad
+            // 
+            this.btnAddLoad.Location = new System.Drawing.Point(238, 18);
+            this.btnAddLoad.Name = "btnAddLoad";
+            this.btnAddLoad.Size = new System.Drawing.Size(110, 25);
+            this.btnAddLoad.TabIndex = 7;
+            this.btnAddLoad.Text = "Add Nodal Load";
+            this.btnAddLoad.UseVisualStyleBackColor = true;
+            this.btnAddLoad.Click += new System.EventHandler(this.BtnAddLoad_Click);
+            // 
+            // btnAddLoadLine
+            // 
+            this.btnAddLoadLine.Location = new System.Drawing.Point(238, 49);
+            this.btnAddLoadLine.Name = "btnAddLoadLine";
+            this.btnAddLoadLine.Size = new System.Drawing.Size(110, 25);
+            this.btnAddLoadLine.TabIndex = 19;
+            this.btnAddLoadLine.Text = "Add Line Load";
+            this.btnAddLoadLine.UseVisualStyleBackColor = true;
+            this.btnAddLoadLine.Click += new System.EventHandler(this.BtnAddLoadLine_Click);
             // 
             // btnZoomExtent
             // 
@@ -581,7 +621,7 @@
             this.btnSolve.Name = "btnSolve";
             this.btnSolve.Size = new System.Drawing.Size(128, 25);
             this.btnSolve.TabIndex = 27;
-            this.btnSolve.Text = "SOLVE";
+            this.btnSolve.Text = "STATIC";
             this.btnSolve.UseVisualStyleBackColor = false;
             this.btnSolve.Click += new System.EventHandler(this.BtnSolve_Click);
             // 
@@ -694,6 +734,19 @@
             this.btnModal.UseVisualStyleBackColor = false;
             this.btnModal.Click += new System.EventHandler(this.BtnModal_Click);
             // 
+            // btnConnections
+            // 
+            this.btnConnections.BackColor = System.Drawing.Color.Gray;
+            this.btnConnections.Enabled = false;
+            this.btnConnections.Font = new System.Drawing.Font("Microsoft Sans Serif", 8.25F, System.Drawing.FontStyle.Bold);
+            this.btnConnections.Location = new System.Drawing.Point(1110, 116);
+            this.btnConnections.Name = "btnConnections";
+            this.btnConnections.Size = new System.Drawing.Size(128, 25);
+            this.btnConnections.TabIndex = 55;
+            this.btnConnections.Text = "CONNECTIONS";
+            this.btnConnections.UseVisualStyleBackColor = false;
+            this.btnConnections.Click += new System.EventHandler(this.BtnConnections_Click);
+            // 
             // btnDesignCheck
             // 
             this.btnDesignCheck.BackColor = System.Drawing.Color.Gray;
@@ -712,9 +765,9 @@
             // 
             this.canvas.BackColor = System.Drawing.Color.White;
             this.canvas.Dock = System.Windows.Forms.DockStyle.Fill;
-            this.canvas.Location = new System.Drawing.Point(0, 197);
+            this.canvas.Location = new System.Drawing.Point(0, 134);
             this.canvas.Name = "canvas";
-            this.canvas.Size = new System.Drawing.Size(890, 560);
+            this.canvas.Size = new System.Drawing.Size(1015, 623);
             this.canvas.TabIndex = 1;
             this.canvas.TabStop = false;
             this.canvas.Paint += new System.Windows.Forms.PaintEventHandler(this.Canvas_Paint);
@@ -729,7 +782,7 @@
             this.statusLabel.Dock = System.Windows.Forms.DockStyle.Bottom;
             this.statusLabel.Location = new System.Drawing.Point(0, 735);
             this.statusLabel.Name = "statusLabel";
-            this.statusLabel.Size = new System.Drawing.Size(890, 22);
+            this.statusLabel.Size = new System.Drawing.Size(1015, 22);
             this.statusLabel.TabIndex = 0;
             this.statusLabel.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
             // 
@@ -737,10 +790,10 @@
             // 
             this.lstNodes.Dock = System.Windows.Forms.DockStyle.Right;
             this.lstNodes.FormattingEnabled = true;
-            this.lstNodes.Location = new System.Drawing.Point(1070, 197);
+            this.lstNodes.Location = new System.Drawing.Point(1195, 134);
             this.lstNodes.Name = "lstNodes";
             this.lstNodes.SelectionMode = System.Windows.Forms.SelectionMode.MultiExtended;
-            this.lstNodes.Size = new System.Drawing.Size(180, 560);
+            this.lstNodes.Size = new System.Drawing.Size(180, 623);
             this.lstNodes.TabIndex = 3;
             this.lstNodes.SelectedIndexChanged += new System.EventHandler(this.LstNodes_SelectedIndexChanged);
             // 
@@ -748,28 +801,456 @@
             // 
             this.lstLines.Dock = System.Windows.Forms.DockStyle.Right;
             this.lstLines.FormattingEnabled = true;
-            this.lstLines.Location = new System.Drawing.Point(890, 197);
+            this.lstLines.Location = new System.Drawing.Point(1015, 134);
             this.lstLines.Name = "lstLines";
             this.lstLines.SelectionMode = System.Windows.Forms.SelectionMode.MultiExtended;
-            this.lstLines.Size = new System.Drawing.Size(180, 560);
+            this.lstLines.Size = new System.Drawing.Size(180, 623);
             this.lstLines.TabIndex = 2;
             this.lstLines.SelectedIndexChanged += new System.EventHandler(this.LstLines_SelectedIndexChanged);
+            // 
+            // mainMenu
+            // 
+            this.mainMenu.Items.AddRange(new System.Windows.Forms.ToolStripItem[] {
+            this.miFile,
+            this.miEdit,
+            this.miGeometry,
+            this.miView,
+            this.miSettings,
+            this.miLoads,
+            this.miAnalysis,
+            this.miDesign,
+            this.miExport});
+            this.mainMenu.Location = new System.Drawing.Point(0, 0);
+            this.mainMenu.Name = "mainMenu";
+            this.mainMenu.Size = new System.Drawing.Size(1375, 24);
+            this.mainMenu.TabIndex = 5;
+            // 
+            // miFile
+            // 
+            this.miFile.DropDownItems.AddRange(new System.Windows.Forms.ToolStripItem[] {
+            this.miNew,
+            this.miOpen,
+            this.sep1,
+            this.miSave,
+            this.miSaveAs,
+            this.sep2,
+            this.miImportDxf,
+            this.sep3,
+            this.miExit});
+            this.miFile.Name = "miFile";
+            this.miFile.Size = new System.Drawing.Size(37, 20);
+            this.miFile.Text = "&File";
+            // 
+            // miNew
+            // 
+            this.miNew.Name = "miNew";
+            this.miNew.ShortcutKeys = ((System.Windows.Forms.Keys)((System.Windows.Forms.Keys.Control | System.Windows.Forms.Keys.N)));
+            this.miNew.Size = new System.Drawing.Size(195, 22);
+            this.miNew.Text = "&New Model";
+            this.miNew.Click += new System.EventHandler(this.BtnNewModel_Click);
+            // 
+            // miOpen
+            // 
+            this.miOpen.Name = "miOpen";
+            this.miOpen.ShortcutKeys = ((System.Windows.Forms.Keys)((System.Windows.Forms.Keys.Control | System.Windows.Forms.Keys.O)));
+            this.miOpen.Size = new System.Drawing.Size(195, 22);
+            this.miOpen.Text = "&Open...";
+            this.miOpen.Click += new System.EventHandler(this.BtnLoadModel_Click);
+            // 
+            // sep1
+            // 
+            this.sep1.Name = "sep1";
+            this.sep1.Size = new System.Drawing.Size(192, 6);
+            // 
+            // miSave
+            // 
+            this.miSave.Name = "miSave";
+            this.miSave.ShortcutKeys = ((System.Windows.Forms.Keys)((System.Windows.Forms.Keys.Control | System.Windows.Forms.Keys.S)));
+            this.miSave.Size = new System.Drawing.Size(195, 22);
+            this.miSave.Text = "&Save";
+            this.miSave.Click += new System.EventHandler(this.BtnSaveModel_Click);
+            // 
+            // miSaveAs
+            // 
+            this.miSaveAs.Name = "miSaveAs";
+            this.miSaveAs.ShortcutKeys = ((System.Windows.Forms.Keys)(((System.Windows.Forms.Keys.Control | System.Windows.Forms.Keys.Shift) 
+            | System.Windows.Forms.Keys.S)));
+            this.miSaveAs.Size = new System.Drawing.Size(195, 22);
+            this.miSaveAs.Text = "Save &As...";
+            this.miSaveAs.Click += new System.EventHandler(this.BtnSaveAsModel_Click);
+            // 
+            // sep2
+            // 
+            this.sep2.Name = "sep2";
+            this.sep2.Size = new System.Drawing.Size(192, 6);
+            // 
+            // miImportDxf
+            // 
+            this.miImportDxf.Name = "miImportDxf";
+            this.miImportDxf.Size = new System.Drawing.Size(195, 22);
+            this.miImportDxf.Text = "Import &DXF...";
+            this.miImportDxf.Click += new System.EventHandler(this.BtnImportDxf_Click);
+            // 
+            // sep3
+            // 
+            this.sep3.Name = "sep3";
+            this.sep3.Size = new System.Drawing.Size(192, 6);
+            // 
+            // miExit
+            // 
+            this.miExit.Name = "miExit";
+            this.miExit.ShortcutKeys = ((System.Windows.Forms.Keys)((System.Windows.Forms.Keys.Alt | System.Windows.Forms.Keys.F4)));
+            this.miExit.Size = new System.Drawing.Size(195, 22);
+            this.miExit.Text = "E&xit";
+            this.miExit.Click += new System.EventHandler(this.MiExit_Click);
+            // 
+            // miEdit
+            // 
+            this.miEdit.DropDownItems.AddRange(new System.Windows.Forms.ToolStripItem[] {
+            this.miUndo,
+            this.miRedo,
+            this.sep4,
+            this.miClearSelection});
+            this.miEdit.Name = "miEdit";
+            this.miEdit.Size = new System.Drawing.Size(39, 20);
+            this.miEdit.Text = "&Edit";
+            // 
+            // miUndo
+            // 
+            this.miUndo.Name = "miUndo";
+            this.miUndo.ShortcutKeys = ((System.Windows.Forms.Keys)((System.Windows.Forms.Keys.Control | System.Windows.Forms.Keys.Z)));
+            this.miUndo.Size = new System.Drawing.Size(152, 22);
+            this.miUndo.Text = "&Undo";
+            this.miUndo.Click += new System.EventHandler(this.BtnUndo_Click);
+            // 
+            // miRedo
+            // 
+            this.miRedo.Name = "miRedo";
+            this.miRedo.ShortcutKeys = ((System.Windows.Forms.Keys)((System.Windows.Forms.Keys.Control | System.Windows.Forms.Keys.Y)));
+            this.miRedo.Size = new System.Drawing.Size(152, 22);
+            this.miRedo.Text = "&Redo";
+            this.miRedo.Click += new System.EventHandler(this.BtnRedo_Click);
+            // 
+            // sep4
+            // 
+            this.sep4.Name = "sep4";
+            this.sep4.Size = new System.Drawing.Size(149, 6);
+            // 
+            // miClearSelection
+            // 
+            this.miClearSelection.Name = "miClearSelection";
+            this.miClearSelection.Size = new System.Drawing.Size(152, 22);
+            this.miClearSelection.Text = "&Clear Selection";
+            this.miClearSelection.Click += new System.EventHandler(this.BtnClear_Click);
+            // 
+            // miGeometry
+            // 
+            this.miGeometry.DropDownItems.AddRange(new System.Windows.Forms.ToolStripItem[] {
+            this.miGeoNode,
+            this.miGeoLine,
+            this.miGeoSupport});
+            this.miGeometry.Name = "miGeometry";
+            this.miGeometry.Size = new System.Drawing.Size(71, 20);
+            this.miGeometry.Text = "&Geometry";
+            // 
+            // miGeoNode
+            // 
+            this.miGeoNode.Name = "miGeoNode";
+            this.miGeoNode.Size = new System.Drawing.Size(125, 22);
+            this.miGeoNode.Text = "&Node...";
+            this.miGeoNode.Click += new System.EventHandler(this.MiGeoNode_Click);
+            // 
+            // miGeoLine
+            // 
+            this.miGeoLine.Name = "miGeoLine";
+            this.miGeoLine.Size = new System.Drawing.Size(125, 22);
+            this.miGeoLine.Text = "&Line...";
+            this.miGeoLine.Click += new System.EventHandler(this.MiGeoLine_Click);
+            // 
+            // miGeoSupport
+            // 
+            this.miGeoSupport.Name = "miGeoSupport";
+            this.miGeoSupport.Size = new System.Drawing.Size(125, 22);
+            this.miGeoSupport.Text = "&Support...";
+            this.miGeoSupport.Click += new System.EventHandler(this.MiGeoSupport_Click);
+            // 
+            // miView
+            // 
+            this.miView.DropDownItems.AddRange(new System.Windows.Forms.ToolStripItem[] {
+            this.miZoomExtent,
+            this.sep5,
+            this.miShowSectionInfo,
+            this.miShowLineIds,
+            this.miShowNodeIds,
+            this.miShowMinMax,
+            this.miShowDimensions,
+            this.sep6,
+            this.miShowUniformLoads,
+            this.miShowNodalLoads,
+            this.miShowDeflGroups,
+            this.miShowBuckling});
+            this.miView.Name = "miView";
+            this.miView.Size = new System.Drawing.Size(44, 20);
+            this.miView.Text = "&View";
+            // 
+            // miZoomExtent
+            // 
+            this.miZoomExtent.Name = "miZoomExtent";
+            this.miZoomExtent.ShortcutKeys = ((System.Windows.Forms.Keys)((System.Windows.Forms.Keys.Control | System.Windows.Forms.Keys.E)));
+            this.miZoomExtent.Size = new System.Drawing.Size(191, 22);
+            this.miZoomExtent.Text = "Zoom &Extent";
+            this.miZoomExtent.Click += new System.EventHandler(this.ZoomExtent_Click);
+            // 
+            // sep5
+            // 
+            this.sep5.Name = "sep5";
+            this.sep5.Size = new System.Drawing.Size(188, 6);
+            // 
+            // miShowSectionInfo
+            // 
+            this.miShowSectionInfo.Name = "miShowSectionInfo";
+            this.miShowSectionInfo.Size = new System.Drawing.Size(191, 22);
+            this.miShowSectionInfo.Text = "Section / Material Info";
+            // 
+            // miShowLineIds
+            // 
+            this.miShowLineIds.Name = "miShowLineIds";
+            this.miShowLineIds.Size = new System.Drawing.Size(191, 22);
+            this.miShowLineIds.Text = "Line Numbers";
+            // 
+            // miShowNodeIds
+            // 
+            this.miShowNodeIds.Name = "miShowNodeIds";
+            this.miShowNodeIds.Size = new System.Drawing.Size(191, 22);
+            this.miShowNodeIds.Text = "Node Numbers";
+            // 
+            // miShowMinMax
+            // 
+            this.miShowMinMax.Name = "miShowMinMax";
+            this.miShowMinMax.Size = new System.Drawing.Size(191, 22);
+            this.miShowMinMax.Text = "Min / Max";
+            // 
+            // miShowDimensions
+            // 
+            this.miShowDimensions.Name = "miShowDimensions";
+            this.miShowDimensions.Size = new System.Drawing.Size(191, 22);
+            this.miShowDimensions.Text = "Dimensions";
+            // 
+            // sep6
+            // 
+            this.sep6.Name = "sep6";
+            this.sep6.Size = new System.Drawing.Size(188, 6);
+            // 
+            // miShowUniformLoads
+            // 
+            this.miShowUniformLoads.Name = "miShowUniformLoads";
+            this.miShowUniformLoads.Size = new System.Drawing.Size(191, 22);
+            this.miShowUniformLoads.Text = "Uniform Loads";
+            // 
+            // miShowNodalLoads
+            // 
+            this.miShowNodalLoads.Name = "miShowNodalLoads";
+            this.miShowNodalLoads.Size = new System.Drawing.Size(191, 22);
+            this.miShowNodalLoads.Text = "Nodal Loads";
+            // 
+            // miShowDeflGroups
+            // 
+            this.miShowDeflGroups.Name = "miShowDeflGroups";
+            this.miShowDeflGroups.Size = new System.Drawing.Size(191, 22);
+            this.miShowDeflGroups.Text = "Deflection Groups";
+            // 
+            // miShowBuckling
+            // 
+            this.miShowBuckling.Name = "miShowBuckling";
+            this.miShowBuckling.Size = new System.Drawing.Size(191, 22);
+            this.miShowBuckling.Text = "Buckling Parameters";
+            // 
+            // miSettings
+            // 
+            this.miSettings.DropDownItems.AddRange(new System.Windows.Forms.ToolStripItem[] {
+            this.miUnits,
+            this.sep7,
+            this.miCode,
+            this.miSections,
+            this.miMaterials});
+            this.miSettings.Name = "miSettings";
+            this.miSettings.Size = new System.Drawing.Size(61, 20);
+            this.miSettings.Text = "&Settings";
+            // 
+            // miUnits
+            // 
+            this.miUnits.DropDownItems.AddRange(new System.Windows.Forms.ToolStripItem[] {
+            this.miMetric,
+            this.miImperial});
+            this.miUnits.Name = "miUnits";
+            this.miUnits.Size = new System.Drawing.Size(137, 22);
+            this.miUnits.Text = "&Unit System";
+            // 
+            // miMetric
+            // 
+            this.miMetric.Name = "miMetric";
+            this.miMetric.Size = new System.Drawing.Size(158, 22);
+            this.miMetric.Text = "&Metric (kN, m)";
+            this.miMetric.Click += new System.EventHandler(this.MiMetric_Click);
+            // 
+            // miImperial
+            // 
+            this.miImperial.Name = "miImperial";
+            this.miImperial.Size = new System.Drawing.Size(158, 22);
+            this.miImperial.Text = "&Imperial (kip, ft)";
+            this.miImperial.Click += new System.EventHandler(this.MiImperial_Click);
+            // 
+            // sep7
+            // 
+            this.sep7.Name = "sep7";
+            this.sep7.Size = new System.Drawing.Size(134, 6);
+            // 
+            // miCode
+            // 
+            this.miCode.DropDownItems.AddRange(new System.Windows.Forms.ToolStripItem[] {
+            this.miLoadCode,
+            this.miDesignCode});
+            this.miCode.Name = "miCode";
+            this.miCode.Size = new System.Drawing.Size(137, 22);
+            this.miCode.Text = "&Code";
+            // 
+            // miLoadCode
+            // 
+            this.miLoadCode.Enabled = false;
+            this.miLoadCode.Name = "miLoadCode";
+            this.miLoadCode.Size = new System.Drawing.Size(134, 22);
+            this.miLoadCode.Text = "&Load (later)";
+            // 
+            // miDesignCode
+            // 
+            this.miDesignCode.Name = "miDesignCode";
+            this.miDesignCode.Size = new System.Drawing.Size(134, 22);
+            this.miDesignCode.Text = "&Design...";
+            this.miDesignCode.Click += new System.EventHandler(this.MiDesignCode_Click);
+            // 
+            // miSections
+            // 
+            this.miSections.Name = "miSections";
+            this.miSections.Size = new System.Drawing.Size(137, 22);
+            this.miSections.Text = "&Sections...";
+            this.miSections.Click += new System.EventHandler(this.BtnSection_Click);
+            // 
+            // miMaterials
+            // 
+            this.miMaterials.Name = "miMaterials";
+            this.miMaterials.Size = new System.Drawing.Size(137, 22);
+            this.miMaterials.Text = "&Materials...";
+            this.miMaterials.Click += new System.EventHandler(this.BtnAssignMaterial_Click);
+            // 
+            // miLoads
+            // 
+            this.miLoads.DropDownItems.AddRange(new System.Windows.Forms.ToolStripItem[] {
+            this.miNodeLoad,
+            this.miLineLoad});
+            this.miLoads.Name = "miLoads";
+            this.miLoads.Size = new System.Drawing.Size(50, 20);
+            this.miLoads.Text = "&Loads";
+            // 
+            // miNodeLoad
+            // 
+            this.miNodeLoad.Name = "miNodeLoad";
+            this.miNodeLoad.Size = new System.Drawing.Size(141, 22);
+            this.miNodeLoad.Text = "&Node Load...";
+            this.miNodeLoad.Click += new System.EventHandler(this.BtnAddLoad_Click);
+            // 
+            // miLineLoad
+            // 
+            this.miLineLoad.Name = "miLineLoad";
+            this.miLineLoad.Size = new System.Drawing.Size(141, 22);
+            this.miLineLoad.Text = "&Line Load...";
+            this.miLineLoad.Click += new System.EventHandler(this.BtnAddLoadLine_Click);
+            // 
+            // miAnalysis
+            // 
+            this.miAnalysis.DropDownItems.AddRange(new System.Windows.Forms.ToolStripItem[] {
+            this.miStatic,
+            this.miModal});
+            this.miAnalysis.Name = "miAnalysis";
+            this.miAnalysis.Size = new System.Drawing.Size(62, 20);
+            this.miAnalysis.Text = "&Analysis";
+            // 
+            // miStatic
+            // 
+            this.miStatic.Name = "miStatic";
+            this.miStatic.ShortcutKeys = System.Windows.Forms.Keys.F5;
+            this.miStatic.Size = new System.Drawing.Size(154, 22);
+            this.miStatic.Text = "&Static";
+            this.miStatic.Click += new System.EventHandler(this.BtnSolve_Click);
+            // 
+            // miModal
+            // 
+            this.miModal.Name = "miModal";
+            this.miModal.Size = new System.Drawing.Size(154, 22);
+            this.miModal.Text = "&Modal Analysis";
+            this.miModal.Click += new System.EventHandler(this.BtnModal_Click);
+            // 
+            // miDesign
+            // 
+            this.miDesign.DropDownItems.AddRange(new System.Windows.Forms.ToolStripItem[] {
+            this.miDesignCheck,
+            this.miConnections});
+            this.miDesign.Name = "miDesign";
+            this.miDesign.Size = new System.Drawing.Size(55, 20);
+            this.miDesign.Text = "&Design";
+            // 
+            // miDesignCheck
+            // 
+            this.miDesignCheck.Name = "miDesignCheck";
+            this.miDesignCheck.Size = new System.Drawing.Size(146, 22);
+            this.miDesignCheck.Text = "Design &Check";
+            this.miDesignCheck.Click += new System.EventHandler(this.MiDesignCheck_Click);
+            // 
+            // miConnections
+            // 
+            this.miConnections.Name = "miConnections";
+            this.miConnections.Size = new System.Drawing.Size(146, 22);
+            this.miConnections.Text = "C&onnections";
+            this.miConnections.Click += new System.EventHandler(this.MiConnections_Click);
+            // 
+            // miExport
+            // 
+            this.miExport.DropDownItems.AddRange(new System.Windows.Forms.ToolStripItem[] {
+            this.miExportImage,
+            this.miExportReport});
+            this.miExport.Name = "miExport";
+            this.miExport.Size = new System.Drawing.Size(52, 20);
+            this.miExport.Text = "E&xport";
+            // 
+            // miExportImage
+            // 
+            this.miExportImage.Name = "miExportImage";
+            this.miExportImage.Size = new System.Drawing.Size(189, 22);
+            this.miExportImage.Text = "Model &Image (PNG)...";
+            this.miExportImage.Click += new System.EventHandler(this.MiExportImage_Click);
+            // 
+            // miExportReport
+            // 
+            this.miExportReport.Name = "miExportReport";
+            this.miExportReport.Size = new System.Drawing.Size(189, 22);
+            this.miExportReport.Text = "Design &Report (PDF)...";
+            this.miExportReport.Click += new System.EventHandler(this.MiExportReport_Click);
             // 
             // NodeLineForm
             // 
             this.AutoScaleDimensions = new System.Drawing.SizeF(6F, 13F);
             this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
-            this.ClientSize = new System.Drawing.Size(1250, 757);
+            this.ClientSize = new System.Drawing.Size(1375, 757);
             this.Controls.Add(this.statusLabel);
             this.Controls.Add(this.canvas);
             this.Controls.Add(this.lstLines);
             this.Controls.Add(this.lstNodes);
             this.Controls.Add(this.topPanel);
+            this.Controls.Add(this.mainMenu);
+            this.MainMenuStrip = this.mainMenu;
             this.Name = "NodeLineForm";
             this.Text = "Arkitech Beam Analyzer";
             this.Resize += new System.EventHandler(this.NodeLineForm_Resize);
             this.topPanel.ResumeLayout(false);
-            this.topPanel.PerformLayout();
             this.definitions.ResumeLayout(false);
             this.definitions.PerformLayout();
             this.groupBox2.ResumeLayout(false);
@@ -777,12 +1258,24 @@
             this.groupBox1.ResumeLayout(false);
             this.groupBox1.PerformLayout();
             ((System.ComponentModel.ISupportInitialize)(this.canvas)).EndInit();
+            this.mainMenu.ResumeLayout(false);
+            this.mainMenu.PerformLayout();
             this.ResumeLayout(false);
+            this.PerformLayout();
 
 		}
 
 		#endregion
 
+		private System.Windows.Forms.MenuStrip mainMenu;
+		private System.Windows.Forms.ToolStripMenuItem miFile, miNew, miOpen, miSave, miSaveAs, miImportDxf, miExit;
+		private System.Windows.Forms.ToolStripMenuItem miEdit, miUndo, miRedo, miClearSelection;
+		private System.Windows.Forms.ToolStripMenuItem miGeometry, miGeoNode, miGeoLine, miGeoSupport;
+		private System.Windows.Forms.ToolStripMenuItem miView, miZoomExtent, miShowSectionInfo, miShowLineIds, miShowNodeIds, miShowMinMax, miShowDimensions, miShowUniformLoads, miShowNodalLoads, miShowDeflGroups, miShowBuckling;
+		private System.Windows.Forms.ToolStripMenuItem miSettings, miUnits, miMetric, miImperial, miCode, miLoadCode, miDesignCode, miSections, miMaterials;
+		private System.Windows.Forms.ToolStripMenuItem miLoads, miNodeLoad, miLineLoad, miAnalysis, miStatic, miModal;
+		private System.Windows.Forms.ToolStripMenuItem miDesign, miDesignCheck, miConnections, miExport, miExportImage, miExportReport;
+		private System.Windows.Forms.ToolStripSeparator sep1, sep2, sep3, sep4, sep5, sep6, sep7;
 		private System.Windows.Forms.Panel topPanel;
 		private System.Windows.Forms.PictureBox canvas;
 		private System.Windows.Forms.Label lblNodeId;
@@ -841,6 +1334,7 @@
         private System.Windows.Forms.Button btnDimV;
         private System.Windows.Forms.Button btnDimA;
         private System.Windows.Forms.Button btnModal;
+        private System.Windows.Forms.Button btnConnections;
         private System.Windows.Forms.Button btnDeflAdd;
     }
 }

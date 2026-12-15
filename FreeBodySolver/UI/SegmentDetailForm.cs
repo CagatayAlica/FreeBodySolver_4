@@ -39,12 +39,12 @@ namespace FreeBodySolver.UI
             return sb.ToString().TrimEnd('\n');
         }
 
-        public SegmentDetailForm(string title, string text)
+        public SegmentDetailForm(string title, string text, bool raw = false)
         {
             Text = title;
             Size = new Size(1000, 750);
             StartPosition = FormStartPosition.CenterParent;
-            string t = IndentShear(FormatNumbers(text).Replace("\r\n", "\n")).Replace("\n", "\r\n");
+            string t = raw ? text.Replace("\r\n", "\n").Replace("\n", "\r\n") : IndentShear(FormatNumbers(text).Replace("\r\n", "\n")).Replace("\n", "\r\n");
             var tb = new TextBox { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Both, WordWrap = false, Dock = DockStyle.Fill, Font = new Font("Consolas", 9.5f), BackColor = Color.White, Text = t };
             Controls.Add(tb);
             tb.Select(0, 0);

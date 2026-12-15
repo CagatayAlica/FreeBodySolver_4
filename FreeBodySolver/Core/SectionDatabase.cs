@@ -91,7 +91,7 @@ namespace FreeBodySolver.Core
             try
             {
                 if (Directory.Exists(SectionCreatorFolder))
-                    result.AddRange(Directory.GetFiles(SectionCreatorFolder, "*.json").OrderBy(f => f));
+                    result.AddRange(Directory.GetFiles(SectionCreatorFolder).Where(f => f.EndsWith(".arksec", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".json", StringComparison.OrdinalIgnoreCase)).OrderBy(f => f));
             }
             catch (Exception) { }
             return result;
@@ -111,10 +111,17 @@ namespace FreeBodySolver.Core
             return null;
         }
 
+        private static readonly Dictionary<string, Tuple<long, List<SectionProfile>>> fileCache = new Dictionary<string, Tuple<long, List<SectionProfile>>>(StringComparer.OrdinalIgnoreCase);
+
         public static List<SectionProfile> LoadProfilesFromFile(string dbFile)
         {
             RegisterExternalFile(dbFile);
-            return LoadSectionCreatorProfiles(new[] { dbFile });
+            long ticks = File.Exists(dbFile) ? File.GetLastWriteTimeUtc(dbFile).Ticks : 0;
+            Tuple<long, List<SectionProfile>> c;
+            if (fileCache.TryGetValue(dbFile, out c) && c.Item1 == ticks) return new List<SectionProfile>(c.Item2);
+            var list = LoadSectionCreatorProfiles(new[] { dbFile });
+            fileCache[dbFile] = Tuple.Create(ticks, list);
+            return new List<SectionProfile>(list);
         }
 
         private static List<SectionProfile> LoadSectionCreatorProfiles(IEnumerable<string> files = null)
@@ -125,7 +132,7 @@ namespace FreeBodySolver.Core
                 if (files == null)
                 {
                     if (!Directory.Exists(SectionCreatorFolder)) return list;
-                    files = Directory.GetFiles(SectionCreatorFolder, "*.json");
+                    files = Directory.GetFiles(SectionCreatorFolder).Where(f => f.EndsWith(".arksec", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".json", StringComparison.OrdinalIgnoreCase)).ToArray();
                 }
                 foreach (var file in files)
                 {
@@ -174,6 +181,8 @@ namespace FreeBodySolver.Core
                             MaterialName = r.Material?.Name,
                             MaterialE = r.Material?.ElasticModulus ?? 0,
                             MaterialG = r.Material?.G ?? 0,
+                            MaterialFy = r.Material?.YieldStress ?? 0,
+                            MaterialFu = r.Material?.UltimateStress ?? 0,
                             MaterialDensity = r.Material?.Density ?? 0
                         });
                     }

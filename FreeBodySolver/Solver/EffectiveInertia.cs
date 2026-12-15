@@ -14,7 +14,7 @@ namespace FreeBodySolver.Solver
         {
             fStrong = 1.0; fWeak = 1.0;
             if (ln == null || profile == null || !profile.HasFsa || profile.GrossArea <= 0 || materials == null) return;
-            var material = materials.FirstOrDefault(m => m.Name == ln.MaterialName);
+            var material = profile.ResolveMaterial(materials, ln.MaterialName);
             if (material == null) return;
 
             try
@@ -23,7 +23,7 @@ namespace FreeBodySolver.Solver
                 double len_conv = imp ? 0.00328084 : 0.001;
                 double area_conv = imp ? 1.07639e-5 : 1e-6;
                 double inertia_conv = imp ? 1.15822e-10 : 1e-12;
-                double fy_conv = imp ? 0.145038 : 1000.0;
+                double fy_conv = imp ? 20.88547 : 1000.0;
 
                 double m_Area = profile.GrossArea * area_conv;
                 double m_Iyy = profile.GrossIx * inertia_conv;

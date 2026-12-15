@@ -22,6 +22,7 @@ namespace FreeBodySolver.Solver
         public static bool IsImperial = false;
 
         public class LoadCombo { public string Name { get; set; } public Dictionary<string, double> Factors { get; set; } public LoadCombo(string name, Dictionary<string, double> factors) { Name = name; Factors = factors; } }
+        public const string EnvelopeName = "Str Envelope";
         public static Dictionary<string, LoadCombo> LastSolvedCombos = new Dictionary<string, LoadCombo>();
 
         public static Dictionary<string, (double[] U, double[] R)> Solve(Dictionary<int, PointF> nodes, List<Line> lines, Dictionary<int, SupportCondition> supports, Dictionary<int, List<LoadEntry>> nodeLoads, Dictionary<int, List<LoadEntry>> lineLoads)
@@ -145,7 +146,7 @@ namespace FreeBodySolver.Solver
             var uniqueGroups = new HashSet<string>();
             foreach (var kv in nodeLoads) foreach (var ld in kv.Value) uniqueGroups.Add(ld.Group);
             foreach (var kv in lineLoads) foreach (var ld in kv.Value) uniqueGroups.Add(ld.Group);
-            if (uniqueGroups.Count == 0) throw new InvalidOperationException("Sistemde çözülecek herhangi bir yük bulunamadı.");
+            if (uniqueGroups.Count == 0) throw new InvalidOperationException("There is no load in the model.");
 
             var activeCombos = BuildCombos(uniqueGroups);
             LastSolvedCombos.Clear();
@@ -248,7 +249,34 @@ namespace FreeBodySolver.Solver
                 }
                 resultsByCombo[combo.Name] = (U, R);
             }
-            return resultsByCombo;
+            var lrfdNames = activeCombos.Where(c => IsStrengthCombo(c.Name)).Select(c => c.Name).ToList();
+            if (lrfdNames.Count == 0) return resultsByCombo;
+            double[] envU = new double[nDof], envR = new double[nDof];
+            foreach (var nm in lrfdNames)
+            {
+                var rr = resultsByCombo[nm];
+                for (int i = 0; i < nDof; i++)
+                {
+                    if (Math.Abs(rr.U[i]) > Math.Abs(envU[i])) envU[i] = rr.U[i];
+                    if (Math.Abs(rr.R[i]) > Math.Abs(envR[i])) envR[i] = rr.R[i];
+                }
+            }
+            string lastLrfd = lrfdNames[lrfdNames.Count - 1];
+            var ordered = new Dictionary<string, (double[] U, double[] R)>();
+            var orderedCombos = new Dictionary<string, LoadCombo>();
+            foreach (var combo in activeCombos)
+            {
+                ordered[combo.Name] = resultsByCombo[combo.Name];
+                orderedCombos[combo.Name] = combo;
+                if (combo.Name == lastLrfd)
+                {
+                    ordered[EnvelopeName] = (envU, envR);
+                    orderedCombos[EnvelopeName] = new LoadCombo(EnvelopeName, new Dictionary<string, double>());
+                }
+            }
+            LastSolvedCombos.Clear();
+            foreach (var kv in orderedCombos) LastSolvedCombos[kv.Key] = kv.Value;
+            return ordered;
         }
 
         public static double[,] MultiplyMatrix(double[,] A, double[,] B) { int rA = A.GetLength(0); int cA = A.GetLength(1); int cB = B.GetLength(1); double[,] res = new double[rA, cB]; for (int i = 0; i < rA; i++) for (int j = 0; j < cB; j++) for (int k = 0; k < cA; k++) res[i, j] += A[i, k] * B[k, j]; return res; }
@@ -282,13 +310,26 @@ namespace FreeBodySolver.Solver
             return x;
         }
 
+        public static void RestoreCombos(IEnumerable<string> groups, IEnumerable<string> resultNames)
+        {
+            var names = new HashSet<string>(resultNames);
+            LastSolvedCombos.Clear();
+            foreach (var combo in BuildCombos(groups))
+                if (names.Contains(combo.Name)) LastSolvedCombos[combo.Name] = combo;
+            if (names.Contains(EnvelopeName))
+                LastSolvedCombos[EnvelopeName] = new LoadCombo(EnvelopeName, new Dictionary<string, double>());
+        }
+
         public static List<LoadCombo> BuildCombos(IEnumerable<string> groups)
         {
             var uniqueGroups = new HashSet<string>(groups.Where(g => !string.IsNullOrEmpty(g)));
             var allCombos = new List<LoadCombo>();
             foreach (var g in uniqueGroups) allCombos.Add(new LoadCombo($"Basic: {g}", new Dictionary<string, double> { { g, 1.0 } }));
 
-            // Tam LRFD Kombinasyon Seti
+            // Tam LRFD Kombinasyon Seti (Eurocode aktifken EN 1990 seti kullanilir)
+            if (IsEurocodeActive) AddEurocodeCombos(allCombos);
+            else
+            {
             allCombos.Add(new LoadCombo("LRFD 1: 1.4D", new Dictionary<string, double> { { "Dead Load", 1.4 } }));
             allCombos.Add(new LoadCombo("LRFD 2: 1.2D + 1.6L + 0.5S", new Dictionary<string, double> { { "Dead Load", 1.2 }, { "Live Load", 1.6 }, { "Snow Load", 0.5 } }));
             allCombos.Add(new LoadCombo("LRFD 3: 1.2D + 1.6S + 1.0L", new Dictionary<string, double> { { "Dead Load", 1.2 }, { "Snow Load", 1.6 }, { "Live Load", 1.0 } }));
@@ -299,6 +340,7 @@ namespace FreeBodySolver.Solver
             allCombos.Add(new LoadCombo("LRFD 8: 1.2D + 1.6Lr + 1.0L", new Dictionary<string, double> { { "Dead Load", 1.2 }, { "Roof Live Load", 1.6 }, { "Live Load", 1.0 } }));
             allCombos.Add(new LoadCombo("LRFD 9: 1.2D + 1.0W_pres + 1.0L + 0.5Lr", new Dictionary<string, double> { { "Dead Load", 1.2 }, { "WindLoadPressure", 1.0 }, { "Live Load", 1.0 }, { "Roof Live Load", 0.5 } }));
             allCombos.Add(new LoadCombo("LRFD 10: 1.2D + 1.0W_suc + 1.0L + 0.5Lr", new Dictionary<string, double> { { "Dead Load", 1.2 }, { "WindLoadSuction", 1.0 }, { "Live Load", 1.0 }, { "Roof Live Load", 0.5 } }));
+            }
 
             // Servis Kombinasyonlari (ASCE 7 Commentary App. C / ASD 2.4 temelli)
             allCombos.Add(new LoadCombo("SERV 1: D + L", new Dictionary<string, double> { { "Dead Load", 1.0 }, { "Live Load", 1.0 } }));
@@ -330,7 +372,44 @@ namespace FreeBodySolver.Solver
             foreach (var cb in allCombos)
                 if (cb.Factors.ContainsKey("Dead Load") && !cb.Factors.ContainsKey("Self")) cb.Factors["Self"] = cb.Factors["Dead Load"];
 
-            return allCombos.Where(c => c.Factors.Keys.Any(k => uniqueGroups.Contains(k))).ToList();
+            var result = allCombos.Where(c => c.Factors.Keys.Any(k => uniqueGroups.Contains(k))).ToList();
+            if (!IsEurocodeActive) return result;
+
+            // EN 1990 combinations collapse onto each other when some actions are absent; keep the first of each distinct set.
+            var seen = new HashSet<string>();
+            return result.Where(c => c.Name.StartsWith("EC ") ? seen.Add(string.Join(",", c.Factors.Where(kv => uniqueGroups.Contains(kv.Key)).OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => kv.Key + "=" + kv.Value.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture)))) : true).ToList();
+        }
+
+        public static bool IsEurocodeActive { get { return FreeBodySolver.Design.DesignCodeRegistry.Active.Id == "EC3"; } }
+
+        public static bool IsStrengthCombo(string name) { return name.StartsWith("LRFD") || name.StartsWith("EC "); }
+
+        // EN 1990 Eq. 6.10 (STR, set B): gG = 1.35 (1.0 favourable), gQ = 1.5, psi0: imposed 0.7, snow 0.5, wind 0.6, roof imposed (cat. H) 0.
+        static void AddEurocodeCombos(List<LoadCombo> list)
+        {
+            Func<string, double[], LoadCombo> mk = (name, f) =>
+            {
+                var d = new Dictionary<string, double> { { "Dead Load", f[0] } };
+                if (f[1] != 0) d["Live Load"] = f[1];
+                if (f[2] != 0) d["Snow Load"] = f[2];
+                if (f[3] != 0) d["WindLoadPressure"] = f[3];
+                if (f[4] != 0) d["WindLoadSuction"] = f[4];
+                if (f[5] != 0) d["Roof Live Load"] = f[5];
+                return new LoadCombo(name, d);
+            };
+            //                                               D     L     S     Wp    Ws    Lr
+            list.Add(mk("EC 1: 1.35D",                         new[] { 1.35, 0,    0,    0,    0,    0 }));
+            list.Add(mk("EC 2: 1.35D + 1.5L + 0.75S",          new[] { 1.35, 1.5,  0.75, 0,    0,    0 }));
+            list.Add(mk("EC 3: 1.35D + 1.5L + 0.75S + 0.9W_pres",  new[] { 1.35, 1.5,  0.75, 0.9,  0,    0 }));
+            list.Add(mk("EC 4: 1.35D + 1.5L + 0.75S + 0.9W_suc",  new[] { 1.35, 1.5,  0.75, 0,    0.9,  0 }));
+            list.Add(mk("EC 5: 1.35D + 1.5S + 1.05L",          new[] { 1.35, 1.05, 1.5,  0,    0,    0 }));
+            list.Add(mk("EC 6: 1.35D + 1.5S + 1.05L + 0.9W_pres",  new[] { 1.35, 1.05, 1.5,  0.9,  0,    0 }));
+            list.Add(mk("EC 7: 1.35D + 1.5S + 1.05L + 0.9W_suc",  new[] { 1.35, 1.05, 1.5,  0,    0.9,  0 }));
+            list.Add(mk("EC 8: 1.35D + 1.5W_pres + 1.05L + 0.75S", new[] { 1.35, 1.05, 0.75, 1.5,  0,    0 }));
+            list.Add(mk("EC 9: 1.35D + 1.5W_suc + 1.05L + 0.75S", new[] { 1.35, 1.05, 0.75, 0,    1.5,  0 }));
+            list.Add(mk("EC 10: 1.35D + 1.5Lr + 1.05L",        new[] { 1.35, 1.05, 0,    0,    0,    1.5 }));
+            list.Add(mk("EC 11: 1.0D + 1.5W_pres",                 new[] { 1.0,  0,    0,    1.5,  0,    0 }));
+            list.Add(mk("EC 12: 1.0D + 1.5W_suc",                 new[] { 1.0,  0,    0,    0,    1.5,  0 }));
         }
     }
 }

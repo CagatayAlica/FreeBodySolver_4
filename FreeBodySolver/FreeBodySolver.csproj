@@ -53,6 +53,13 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="Class1.cs" />
+    <Compile Include="Design\Eurocode\EcDesign.cs" />
+    <Compile Include="Design\Eurocode\EcSectionModel.cs" />
+    <Compile Include="Design\IDesignCode.cs" />
+    <Compile Include="Design\DesignCheckContext.cs" />
+    <Compile Include="Design\DesignCodeRegistry.cs" />
+    <Compile Include="Design\Aisi\AisiLrfdDesignCode.cs" />
+    <Compile Include="Design\Eurocode\EurocodeDesignCode.cs" />
     <Compile Include="Core\AisiDsmDesign.cs" />
     <Compile Include="Core\AisiDsmReport.cs" />
     <Compile Include="Core\AisiGlobalReport.cs" />
@@ -60,11 +67,30 @@
     <Compile Include="Core\ModelSnapshot.cs" />
     <Compile Include="Core\SectionDatabase.cs" />
     <Compile Include="IO\DxfImporter.cs" />
+    <Compile Include="Models\ConnectionLibrary.cs" />
+    <Compile Include="Models\Units.cs" />
     <Compile Include="Models\Enums.cs" />
     <Compile Include="Models\Line.cs" />
     <Compile Include="Models\LoadEntry.cs" />
     <Compile Include="Models\MaterialProfile.cs" />
     <Compile Include="Models\SectionProfile.cs" />
+    <Compile Include="UI\CodeSettingsDialog.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="UI\EurocodeDesignCheckForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="UI\GeometryToolForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="UI\GridDataBar.cs" />
+    <Compile Include="UI\ToolbarIcons.cs" />
+    <Compile Include="UI\WaitDialog.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="NodeLineForm.MenuHandlers.cs">
+      <SubType>Form</SubType>
+    </Compile>
     <Compile Include="NodeLineForm.cs">
       <SubType>Form</SubType>
     </Compile>
@@ -73,6 +99,7 @@
     </Compile>
     <Compile Include="Properties\AssemblyInfo.cs" />
     <Compile Include="Section\SectionGenerator.cs" />
+    <Compile Include="Solver\AisiConnectionDesign.cs" />
     <Compile Include="Solver\AnalysisResultCache.cs" />
     <Compile Include="Solver\EffectiveInertia.cs" />
     <Compile Include="Solver\FemSolver.cs" />
@@ -80,6 +107,18 @@
     <Compile Include="Solver\LoadResolver.cs" />
     <Compile Include="Solver\ModalAnalyzer.cs" />
     <Compile Include="UI\AnalysisResultForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="UI\ConnectionEditForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="UI\ConnectionLibraryForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="UI\FastenerEditForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="UI\ConnectionsForm.cs">
       <SubType>Form</SubType>
     </Compile>
     <Compile Include="UI\DesignCheckForm.cs">

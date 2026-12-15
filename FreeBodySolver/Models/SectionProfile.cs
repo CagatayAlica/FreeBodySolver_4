@@ -7,6 +7,17 @@
         public string MaterialName { get; set; }
         public double MaterialE { get; set; }
         public double MaterialG { get; set; }
+        public double MaterialFy { get; set; }
+        public double MaterialFu { get; set; }
+
+        public MaterialProfile ResolveMaterial(System.Collections.Generic.IEnumerable<MaterialProfile> library, string lineMaterialName)
+        {
+            if (MaterialFy > 0 && !string.IsNullOrEmpty(MaterialName) && string.Equals(MaterialName, lineMaterialName, System.StringComparison.OrdinalIgnoreCase))
+                return new MaterialProfile { Name = MaterialName, Fy = MaterialFy, Fu = MaterialFu };
+            if (library == null) return null;
+            foreach (var m in library) if (m.Name == lineMaterialName) return m;
+            return null;
+        }
         public double MaterialDensity { get; set; }
         public bool HasFsa { get; set; } = true;
         public double P_crl_Len { get; set; }

@@ -57,6 +57,7 @@ namespace FreeBodySolver
 		public NodeLineForm()
 		{
 			InitializeComponent();
+			BuildMenu();
 
 
 			cmbUnitSystem.SelectedIndexChanged -= CmbUnitSystem_SelectedIndexChanged;
@@ -129,7 +130,7 @@ namespace FreeBodySolver
 		{
 			if (cmbSectionDb.SelectedItem is string chosen && chosen != BrowseItem) WriteLastSectionDb(chosen);
 			if (!(cmbSectionDb.SelectedItem is string sel) || sel != BrowseItem) return;
-			using (var dlg = new OpenFileDialog { Filter = "JSON (*.json)|*.json", InitialDirectory = SectionDatabase.SectionCreatorFolder })
+			using (var dlg = new OpenFileDialog { Filter = "Kesit kütüphanesi (*.arksec;*.json)|*.arksec;*.json", InitialDirectory = SectionDatabase.SectionCreatorFolder })
 			{
 				if (dlg.ShowDialog(this) == DialogResult.OK)
 				{
@@ -153,8 +154,22 @@ namespace FreeBodySolver
 		private void BtnUndo_Click(object sender, EventArgs e) { if (undoStack.Count > 0) { redoStack.Push(CreateSnapshot()); RestoreSnapshot(undoStack.Pop()); } }
 		private void BtnRedo_Click(object sender, EventArgs e) { if (redoStack.Count > 0) { undoStack.Push(CreateSnapshot()); RestoreSnapshot(redoStack.Pop()); } }
 		private void BtnSection_Click(object sender, EventArgs e) { if (cmbSectionDb.SelectedItem is string curDb && curDb != BrowseItem) WriteLastSectionDb(curDb); using (var frm = new SectionCreator.MainForm()) { frm.ShowDialog(this); } InvalidateProfileCache(); canvas.Invalidate(); }
-		private void BtnAssignMaterial_Click(object sender, EventArgs e) { using (var frm = new MaterialDefinitions.materialDefinitions()) { frm.ShowDialog(this); } }
-		private void Canvas_MouseEnter(object sender, EventArgs e) { canvas.Focus(); }
+
+						private void WarnMissingMaterials()
+						{
+							var db = cmbSectionDb.SelectedItem as string;
+							if (string.IsNullOrEmpty(db) || db == BrowseItem) return;
+							try
+							{
+								var known = new HashSet<string>(FreeBodySolver.Core.MaterialDatabase.LoadMaterials().Select(m => m.Name), StringComparer.OrdinalIgnoreCase);
+								var missing = FreeBodySolver.Core.SectionDatabase.LoadProfilesFromFile(db).Select(p => p.MaterialName).Where(n => !string.IsNullOrEmpty(n) && !known.Contains(n)).Distinct().ToList();
+								if (missing.Count == 0) return;
+								MessageBox.Show(this, "Seçili kesit kütüphanesindeki şu malzemeler malzeme kütüphanesinde tanımlı değil:\n\n" + string.Join("\n", missing) + "\n\nAISI kontrolü 'Malzeme atanmamış / bulunamadı' verir. Lütfen bu malzemeleri malzeme kütüphanesine ekleyin veya doğru malzeme kütüphanesini kullanın.", "Eksik Malzeme", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+							}
+							catch (Exception) { }
+						}
+						private void BtnAssignMaterial_Click(object sender, EventArgs e) { using (var frm = new MaterialDefinitions.materialDefinitions()) { frm.ShowDialog(this); } }
+						private void Canvas_MouseEnter(object sender, EventArgs e) { canvas.Focus(); }
 		private void NodeLineForm_Resize(object sender, EventArgs e) { if (canvas != null) canvas.Invalidate(); }
 
         private ModelSnapshot CreateSnapshot()
@@ -202,8 +217,8 @@ namespace FreeBodySolver
             RefreshLists(); canvas.Invalidate(); UpdateUndoRedoButtons(); SetAnalyzedState(false);
         }
 
-        private void SetAnalyzedState(bool state) { isAnalyzed = state; if (btnDesignCheck != null) { btnDesignCheck.Enabled = isAnalyzed; btnDesignCheck.BackColor = isAnalyzed ? Color.LightSeaGreen : Color.Gray; } }
-        private void UpdateUndoRedoButtons() { if (btnUndo != null) btnUndo.Enabled = undoStack.Count > 0; if (btnRedo != null) btnRedo.Enabled = redoStack.Count > 0; }
+        private void SetAnalyzedState(bool state) { isAnalyzed = state; if (btnDesignCheck != null) { btnDesignCheck.Enabled = isAnalyzed; btnDesignCheck.BackColor = isAnalyzed ? Color.LightSeaGreen : Color.Gray; } if (btnConnections != null) { btnConnections.Enabled = isAnalyzed; btnConnections.BackColor = isAnalyzed ? Color.Khaki : Color.Gray; } UpdateMenuState(); }
+        private void UpdateUndoRedoButtons() { if (btnUndo != null) btnUndo.Enabled = undoStack.Count > 0; if (btnRedo != null) btnRedo.Enabled = redoStack.Count > 0; UpdateMenuState(); }
         private Color GetGroupColor(string groupName) { switch (groupName) { case "Dead Load": return Color.SaddleBrown; case "Live Load": case "Live Load 1": return Color.Blue; case "Live Load 2": return Color.RoyalBlue; case "Live Load 3": return Color.Teal; case "Live Load 4": return Color.Purple; case "Roof Live Load": return Color.Firebrick; case "WindLoadPressure": return Color.DarkGreen; case "WindLoadSuction": return Color.Magenta; case "Snow Load": return Color.DeepSkyBlue; default: return Color.DarkOrange; } }
 
         private void RefreshLists()
@@ -221,7 +236,7 @@ namespace FreeBodySolver
                 string oriInfo = (Math.Abs(ln.Orientation) > 1e-6) ? $" [Θ={ln.Orientation.ToString(CultureInfo.CurrentCulture)}°]" : "";
                 lstLines.Items.Add($"{ln.Id}: {ln.A}-{ln.B}{secInfo}{oriInfo}");
             }
-            isSyncing = false; SyncListSelections();
+            isSyncing = false; SyncListSelections(); UpdateMenuState();
         }
 
         private void SyncListSelections()
@@ -816,6 +831,19 @@ namespace FreeBodySolver
             return null;
         }
 
+        private FreeBodySolver.UI.ConnectionsForm connectionsWin;
+        private readonly Dictionary<int, string> connectionTypes = new Dictionary<int, string>();
+
+        private void BtnConnections_Click(object sender, EventArgs e)
+        {
+            if (FreeBodySolver.Design.DesignCodeRegistry.Active.Id != "AISI-LRFD") { MessageBox.Show(FreeBodySolver.Design.DesignCodeRegistry.Active.Name + " connection design is not implemented yet (AISI S100 only).", "Design", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
+            if (!isAnalyzed) { MessageBox.Show("Run the analysis (Static) first.", "Warning", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
+            if (nodes.Count < 2 || lines.Count == 0) { MessageBox.Show("Connections requires at least 2 nodes and 1 line.", "Warning", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
+            if (connectionsWin != null && !connectionsWin.IsDisposed) { connectionsWin.WindowState = FormWindowState.Normal; connectionsWin.Activate(); return; }
+            connectionsWin = new FreeBodySolver.UI.ConnectionsForm(nodes, lines, supports, connectionTypes);
+            connectionsWin.Show();
+        }
+
         private void BtnModal_Click(object sender, EventArgs e)
         {
             if (nodes.Count < 2 || lines.Count == 0) { MessageBox.Show("Modal analysis requires at least 2 nodes and 1 line.", "Warning", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
@@ -838,6 +866,10 @@ namespace FreeBodySolver
             foreach (var ln in lines) { connectedNodes.Add(ln.A); connectedNodes.Add(ln.B); }
             foreach (var nid in nodes.Keys) { if (!connectedNodes.Contains(nid)) { MessageBox.Show($"Node {nid} hiçbir çizgiye bağlı değil.", "Hata", MessageBoxButtons.OK, MessageBoxIcon.Error); return; } }
 
+            if (string.IsNullOrEmpty(currentFilePath)) BtnSaveAsModel_Click(sender, e);
+            if (string.IsNullOrEmpty(currentFilePath)) { statusLabel.Text = "Çözüm için önce modelin kaydedilmesi gerekir."; return; }
+            PerformSave(currentFilePath);
+
             try
             {
                 var fsaProfiles = SectionDatabase.LoadProfiles().GroupBy(p => p.Name).ToDictionary(gp => gp.Key, gp => gp.First());
@@ -857,10 +889,30 @@ namespace FreeBodySolver
                     return;
                 }
                 var effLoads = BuildLineLoadsWithSelf();
+                if (!nodeLoads.Values.Any(l => l.Count > 0) && !effLoads.Values.Any(l => l.Count > 0))
+                {
+                    MessageBox.Show(this, "Sistemde çözülecek herhangi bir yük bulunamadı. Lütfen önce en az bir yük tanımlayın.", "Uyarı", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
                 Dictionary<string, (double[] U, double[] R)> results;
                 var nodeIds = nodes.Keys.OrderBy(k => k).ToList();
                 var nodeMap = new Dictionary<int, int>();
                 for (int i = 0; i < nodeIds.Count; i++) nodeMap[nodeIds[i]] = i;
+                string solveKey = BuildSolveKey();
+                var solveGroups = nodeLoads.Values.Concat(effLoads.Values).SelectMany(l => l).Select(l => l.Group).Distinct().ToList();
+                if (lastSolveKey == solveKey && lastResults != null && lastRs != null)
+                {
+                    results = lastResults; AnalysisResultCache.Current = lastRs;
+                    FemSolver.RestoreCombos(solveGroups, results.Keys);
+                }
+                else if (!string.IsNullOrEmpty(currentFilePath) && SolveCacheFile.TryLoad(currentFilePath + ".cache", solveKey, out var cRes, out var cRs))
+                {
+                    results = cRes; lastResults = cRes; lastRs = cRs; lastSolveKey = solveKey; AnalysisResultCache.Current = cRs;
+                    FemSolver.RestoreCombos(solveGroups, results.Keys);
+                }
+                else
+                {
+                results = null;
                 var prog = new FreeBodySolver.UI.SolveProgressForm();
                 prog.Show(this);
                 this.Enabled = false;
@@ -874,6 +926,8 @@ namespace FreeBodySolver
                     prog.Log("BuildAnalysisResultSet: InternalForceCalculator.GetLineDataShared ile her çizgi/kombinasyon için M, V, N, deplasman hesaplanıyor...");
                     var rs = await System.Threading.Tasks.Task.Run(() => BuildAnalysisResultSet(results, nodeMap, effLoads));
                     AnalysisResultCache.Current = rs;
+                    lastResults = results; lastRs = rs; lastSolveKey = solveKey;
+                    if (!string.IsNullOrEmpty(currentFilePath)) SolveCacheFile.Save(currentFilePath + ".cache", solveKey, results, rs);
                     prog.Log("İç kuvvet sonuçları hazır (AnalysisResultCache). Sonuç penceresini görmek için bu pencereyi kapatın.");
                     var progClosed = new System.Threading.Tasks.TaskCompletionSource<bool>();
                     if (prog.IsDisposed) progClosed.TrySetResult(true);
@@ -886,6 +940,7 @@ namespace FreeBodySolver
                     this.Enabled = true;
                     if (!prog.IsDisposed) prog.Close();
                     prog.Dispose();
+                }
                 }
 
                 using (var resForm = new AnalysisResultForm(nodeIds, nodeMap, results, supports, lines, nodes, effLoads))                {
@@ -919,23 +974,73 @@ namespace FreeBodySolver
             return dataSet;
         }
 
-        private void BtnDesignCheck_Click(object sender, EventArgs e)
+        private void BtnDesignCheck_Click(object sender, EventArgs e) { RunDesignCheck(FreeBodySolver.Design.DesignCodeRegistry.Active); }
+
+        private async void RunDesignCheck(FreeBodySolver.Design.IDesignCode code, bool exportPdf = false)
         {
+            if (!code.IsImplemented) { MessageBox.Show(code.Name + " design checks are not implemented yet (coming soon).", "Design", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
+            Form frm = null;
             try
             {
                 if (nodes.Count == 0 || lines.Count == 0) return;
-                var effLoads = BuildLineLoadsWithSelf();
-                var results = FemSolver.Solve(nodes, lines, supports, nodeLoads, effLoads);
-                if (results == null || results.Count == 0) return;
+                using (FreeBodySolver.UI.WaitDialog.StartDelayed(this, "Tasarım kontrolü hazırlanıyor..."))
+                {
+                    var effLoads = BuildLineLoadsWithSelf();
+                    string solveKey = BuildSolveKey();
+                    AnalysisResultSet reusedRs = null;
+                    Dictionary<string, (double[] U, double[] R)> results;
+                    if (lastSolveKey == solveKey && lastResults != null && lastRs != null)
+                    {
+                        results = lastResults; reusedRs = lastRs;
+                        var solveGroups = nodeLoads.Values.Concat(effLoads.Values).SelectMany(l => l).Select(l => l.Group).Distinct().ToList();
+                        FemSolver.RestoreCombos(solveGroups, results.Keys);
+                    }
+                    else results = await System.Threading.Tasks.Task.Run(() => FemSolver.Solve(nodes, lines, supports, nodeLoads, effLoads));
+                    if (results == null || results.Count == 0) return;
                 var nodeIds = nodes.Keys.OrderBy(k => k).ToList();
                 var nodeMap = new Dictionary<int, int>();
                 for (int i = 0; i < nodeIds.Count; i++) nodeMap[nodeIds[i]] = i;
-                var profileProps = SectionDatabase.LoadProfiles().ToDictionary(p => p.Name, p => p);
-                AnalysisResultCache.Current = BuildAnalysisResultSet(results, nodeMap, effLoads);
-
-                using (var frm = new DesignCheckForm(nodes, lines, results, profileProps, effLoads, nodeMap) { NodeLoads = nodeLoads, DeflectionGroups = deflectionGroups, Dims = manualDims.Select(d => new DimSnapshot { A = d.A, B = d.B, Kind = (int)d.Kind, X = d.Offset.X, Y = d.Offset.Y }).ToList() })
+                var profileProps = new Dictionary<string, FreeBodySolver.Models.SectionProfile>();
+                foreach (var p in SectionDatabase.LoadProfiles()) profileProps[p.Name] = p;
+                List<FreeBodySolver.Models.SectionProfile> libProfiles = null;
+                var selDb = cmbSectionDb.SelectedItem as string;
+                if (selDb != null && selDb != BrowseItem)
                 {
-                    frm.ShowDialog(this);
+                    libProfiles = SectionDatabase.LoadProfilesFromFile(selDb);
+                    foreach (var p in libProfiles) profileProps[p.Name] = p;
+                }
+                if (reusedRs != null) AnalysisResultCache.Current = reusedRs;
+                else
+                {
+                    var newRs = BuildAnalysisResultSet(results, nodeMap, effLoads);
+                    AnalysisResultCache.Current = newRs;
+                    lastResults = results; lastRs = newRs; lastSolveKey = solveKey;
+                    if (!string.IsNullOrEmpty(currentFilePath)) SolveCacheFile.Save(currentFilePath + ".cache", solveKey, results, newRs);
+                }
+                FreeBodySolver.UI.DesignCheckForm.CacheFilePath = string.IsNullOrEmpty(currentFilePath) ? null : currentFilePath + ".design.cache";
+
+                var ctx = new FreeBodySolver.Design.DesignCheckContext { Nodes = nodes, Lines = lines, Results = results, ProfileProps = profileProps, LineLoads = effLoads, NodeMap = nodeMap, AlternativeProfiles = libProfiles, NodeLoads = nodeLoads, DeflectionGroups = deflectionGroups, Dims = manualDims.Select(d => new DimSnapshot { A = d.A, B = d.B, Kind = (int)d.Kind, X = d.Offset.X, Y = d.Offset.Y }).ToList() };
+                    FreeBodySolver.Design.IDesignCode dc = code;
+                    frm = dc.CreateDesignCheckForm(ctx);
+                }
+                if (frm != null)
+                {
+                    using (frm)
+                    {
+                        var dcf = frm as FreeBodySolver.UI.DesignCheckForm;
+                        if (exportPdf && dcf != null)
+                        {
+                            dcf.Opacity = 0; dcf.ShowInTaskbar = false;
+                            dcf.Shown += (s, e) => { dcf.RunPdfExport(); dcf.Close(); };
+                        }
+                        var ecf = frm as FreeBodySolver.UI.EurocodeDesignCheckForm;
+                        if (exportPdf && ecf != null)
+                        {
+                            ecf.Opacity = 0; ecf.ShowInTaskbar = false;
+                            ecf.Shown += (s, e) => { ecf.RunPdfExport(); ecf.Close(); };
+                        }
+                        frm.ShowDialog(this);
+                    }
                 }
             }
             catch (Exception ex) { MessageBox.Show(ex.Message, "Hata", MessageBoxButtons.OK, MessageBoxIcon.Error); }
@@ -1087,11 +1192,41 @@ namespace FreeBodySolver
             }
         }
 
-        private void PerformSave(string filePath)
+        private string lastSolveKey;
+        private Dictionary<string, (double[] U, double[] R)> lastResults;
+        private AnalysisResultSet lastRs;
+
+        private string BuildSolveKey()
+        {
+            var sb = new System.Text.StringBuilder();
+            PerformSave(null, sb);
+            string t = sb.ToString(); int i = t.IndexOf("[DIMS]", StringComparison.Ordinal);
+            if (i >= 0) t = t.Substring(0, i);
+            t += "|SEG" + GlobalSettings.Segments + "|COMBOS" + (FemSolver.IsEurocodeActive ? "EC" : "LRFD");
+            try
+            {
+                var names = new HashSet<string>(lines.Select(l => l.SectionName).Where(n => !string.IsNullOrEmpty(n)));
+                foreach (var p in SectionDatabase.LoadProfiles().Where(p => names.Contains(p.Name)).OrderBy(p => p.Name))
+                    foreach (var pr in p.GetType().GetProperties())
+                        if (pr.PropertyType.IsPrimitive || pr.PropertyType == typeof(string))
+                            try { t += "|" + pr.Name + "=" + Convert.ToString(pr.GetValue(p, null), CultureInfo.InvariantCulture); } catch { }
+            }
+            catch { }
+            return SolveCacheFile.Hash(t);
+        }
+
+        private void WriteSolveCache()
+        {
+            if (string.IsNullOrEmpty(currentFilePath) || lastResults == null || lastRs == null || lastSolveKey == null) return;
+            if (BuildSolveKey() != lastSolveKey) return;
+            SolveCacheFile.Save(currentFilePath + ".cache", lastSolveKey, lastResults, lastRs);
+        }
+
+        private void PerformSave(string filePath, System.Text.StringBuilder keyBuf = null)
         {
             try
             {
-                using (StreamWriter sw = new StreamWriter(filePath))
+                using (TextWriter sw = keyBuf != null ? (TextWriter)new StringWriter(keyBuf, CultureInfo.InvariantCulture) : new StreamWriter(filePath))
                 {
                     sw.WriteLine("[NODES]"); foreach (var kv in nodes) sw.WriteLine($"{kv.Key};{kv.Value.X.ToString(CultureInfo.InvariantCulture)};{kv.Value.Y.ToString(CultureInfo.InvariantCulture)}");
                     sw.WriteLine("[LINES]");
@@ -1112,8 +1247,9 @@ namespace FreeBodySolver
                         string nm = (dg.Name ?? "").Replace(";", ",");
                         sw.WriteLine($"{dg.StartNode};{dg.EndNode};{(dg.Gravity ? 1 : 0)};{(dg.UseRatio ? 1 : 0)};{dg.Limit.ToString("R", CultureInfo.InvariantCulture)};{off};{nm};{dg.ServiceCombo ?? ""}");
                     }
+                    sw.WriteLine("[CONNECTIONS]"); foreach (var kv in connectionTypes) if (!string.IsNullOrEmpty(kv.Value)) sw.WriteLine($"{kv.Key};{kv.Value}");
                 }
-                statusLabel.Text = $"Model kaydedildi: {filePath}";
+                if (keyBuf == null) { statusLabel.Text = $"Model kaydedildi: {filePath}"; WriteSolveCache(); }
             }
             catch (Exception ex) { MessageBox.Show($"Kaydetme sırasında bir hata oluştu: {ex.Message}", "Hata", MessageBoxButtons.OK, MessageBoxIcon.Error); }
         }
@@ -1152,7 +1288,7 @@ namespace FreeBodySolver
                         nodes.Clear(); lines.Clear(); supports.Clear(); nodeLoads.Clear(); selectedLineIds.Clear();
                         lineLoads.Clear(); manualDims.Clear(); vibSensors.Clear(); walkPaths.Clear(); CancelDimMode();
                         deflectionGroups.Clear(); selectedDefl = null; deflDragging = false; deflDimHits.Clear(); SetDeflAddMode(false);
-                        selectedNodeIds.Clear();
+                        selectedNodeIds.Clear(); connectionTypes.Clear();
                         string currentSection = ""; int skippedLoads = 0;
                         using (StreamReader sr = new StreamReader(ofd.FileName))
                         {
@@ -1206,8 +1342,11 @@ namespace FreeBodySolver
                                         deflectionGroups.Add(dg);
                                     }
                                 }
-                                else if (currentSection == "[DIMS]") { if (parts.Length >= 5) manualDims.Add(new ManualDim { A = int.Parse(parts[0]), B = int.Parse(parts[1]), Kind = (DimKind)int.Parse(parts[2]), Offset = new PointF(float.Parse(parts[3], CultureInfo.InvariantCulture), float.Parse(parts[4], CultureInfo.InvariantCulture)) }); }
-                                else if (currentSection == "[SUPPORTS]")
+                                else if (currentSection == "[CONNECTIONS]")
+                                {
+                                    if (parts.Length >= 2 && int.TryParse(parts[0], out int cLn)) connectionTypes[cLn] = string.Join(";", parts.Skip(1));
+                                }
+                                else if (currentSection == "[DIMS]") { if (parts.Length >= 5) manualDims.Add(new ManualDim { A = int.Parse(parts[0]), B = int.Parse(parts[1]), Kind = (DimKind)int.Parse(parts[2]), Offset = new PointF(float.Parse(parts[3], CultureInfo.InvariantCulture), float.Parse(parts[4], CultureInfo.InvariantCulture)) }); }                                else if (currentSection == "[SUPPORTS]")
                                 {
                                     int nid = int.Parse(parts[0]);
 
@@ -1237,6 +1376,18 @@ namespace FreeBodySolver
                         currentFilePath = ofd.FileName; nextLineId = lines.Count > 0 ? lines.Max(l => l.Id) + 1 : 1;
                         foreach (var dg in deflectionGroups) dg.RefreshInternalNodes(nodes);
                         InvalidateProfileCache();
+                        lastResults = null; lastRs = null; lastSolveKey = null;
+                        try
+                        {
+                            string lk = BuildSolveKey();
+                            if (SolveCacheFile.TryLoad(currentFilePath + ".cache", lk, out var lRes, out var lRs))
+                            {
+                                lastResults = lRes; lastRs = lRs; lastSolveKey = lk; AnalysisResultCache.Current = lRs;
+                                SetAnalyzedState(true);
+                                statusLabel.Text = "Önbellekteki çözüm yüklendi.";
+                            }
+                        }
+                        catch { }
                         RefreshLists(); ZoomExtent();
                     }
                     catch (Exception ex) { MessageBox.Show($"Yükleme sırasında bir hata oluştu: {ex.Message}", "Hata", MessageBoxButtons.OK, MessageBoxIcon.Error); }
